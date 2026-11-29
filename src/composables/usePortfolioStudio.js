@@ -13,7 +13,7 @@ import { isPersistedPortfolioTemplateId } from '../services/portfolioTemplateSup
 import { api } from '../services/api'
 import { createIdempotencyKey } from '../services/apiClient'
 import { fromApiId, mapArchiveRecord, mapFile, sameId } from '../services/mappers'
-import { putUploadSessionContent, sha256ForFile, uploadFile } from '../services/fileService'
+import { putUploadSessionContent, sha256ForFile, uploadFile, SMALL_UPLOAD_THRESHOLD_BYTES } from '../services/fileService'
 import { loadAllPageItems } from '../utils/pagination'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
@@ -105,6 +105,7 @@ export function usePortfolioStudio(context) {
     nowText,
     onUploadStart,
     onUploadProgress,
+    onUploadPhaseChange,
     onUploadEnd
   } = context
 
@@ -854,8 +855,10 @@ export function usePortfolioStudio(context) {
         uploadChunk: api.files.uploadChunk,
         uploadPart: api.files.uploadPart,
         uploadStatus: api.files.uploadStatus,
+        singleRequest: blob.size <= SMALL_UPLOAD_THRESHOLD_BYTES,
         onProgress: (progress) => onUploadProgress?.(progress, result.fileName || '作品集 PDF')
       })
+      onUploadPhaseChange?.('checking')
       const exportRecord = await api.portfolio.completeExport(session.fileUploadSessionId, { sizeBytes: blob.size, sha256: digest }, createIdempotencyKey(`portfolio-export:${project.studentId}:${digest}`))
       const job = { ...exportRecord, id: fromApiId(exportRecord.id), fileName: exportRecord.fileName || result.fileName, fileUrl: exportRecord.downloadUrl || '', pageCount: exportRecord.pageCount || result.pageCount, exportedAt: exportRecord.exportedAt || new Date().toISOString(), status: '已导出' }
       exportJobs.unshift(job)

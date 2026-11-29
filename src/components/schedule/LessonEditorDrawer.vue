@@ -125,7 +125,6 @@ const save = () => {
           <AdaptiveSelect v-model="form.lessonType" :options="lessonTypeOptions" :disabled="saving" />
         </label>
 
-        <p class="lesson-editor-readonly">班级和学生关系不可在这里修改；如需更换班级或学生，请删除后重新创建。</p>
         <p v-if="formError" class="lesson-form-error" role="alert">{{ formError }}</p>
         <div class="lesson-editor-actions">
           <button class="ghost icon-only" type="button" :disabled="saving" @click="$emit('close')" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>

@@ -114,8 +114,8 @@ export const api = {
         'X-Upload-Offset': String(offset)
       }
     }),
-    uploadContent: (sessionId, body, contentType) => request(`/files/upload-sessions/${id(sessionId)}/content`, {
-      method: 'PUT', body, rawBody: true, headers: { 'Content-Type': contentType || 'application/octet-stream' }
+    uploadContent: (sessionId, body, contentType, onUploadProgress) => request(`/files/upload-sessions/${id(sessionId)}/content`, {
+      method: 'PUT', body, rawBody: true, onUploadProgress, headers: { 'Content-Type': contentType || 'application/octet-stream' }
     }),
     completeUpload: (sessionId, body, key) => request(`/files/upload-sessions/${id(sessionId)}/complete`, {
       method: 'POST', body, idempotencyKey: key
@@ -156,8 +156,8 @@ export const api = {
         'X-Upload-Offset': String(offset)
       }
     }),
-    uploadContent: (sessionId, body, contentType) => request(`/courseware/upload-sessions/${id(sessionId)}/content`, {
-      method: 'PUT', body, rawBody: true, headers: { 'Content-Type': contentType || 'application/octet-stream' }
+    uploadContent: (sessionId, body, contentType, onUploadProgress) => request(`/courseware/upload-sessions/${id(sessionId)}/content`, {
+      method: 'PUT', body, rawBody: true, onUploadProgress, headers: { 'Content-Type': contentType || 'application/octet-stream' }
     }),
     completeUpload: (sessionId, body, key) => request(`/courseware/upload-sessions/${id(sessionId)}/complete`, {
       method: 'POST', body, idempotencyKey: key

@@ -354,13 +354,22 @@ export function useDeliveryWorkflow() {
     const index = processingStack.findIndex((entry) => entry.token === token)
     if (index >= 0) processingStack.splice(index, 1)
     processingAction.value = processingStack.length ? processingStack[processingStack.length - 1].label : ''
+    if (!processingStack.length && uploadActivityCount === 0 && uploadProgress.phase === 'checking') {
+      uploadProgress.active = false
+      uploadProgress.phase = 'idle'
+      uploadProgress.fileName = ''
+      uploadProgress.receivedBytes = 0
+      uploadProgress.totalBytes = 0
+      uploadProgress.percent = 0
+    }
   }
   const uploadProgress = reactive({
     active: false,
     fileName: '',
     receivedBytes: 0,
     totalBytes: 0,
-    percent: 0
+    percent: 0,
+    phase: 'idle'
   })
   let uploadActivityCount = 0
   const startUploadProgress = (fileName = '') => {
@@ -370,6 +379,7 @@ export function useDeliveryWorkflow() {
     uploadProgress.receivedBytes = 0
     uploadProgress.totalBytes = 0
     uploadProgress.percent = 0
+    uploadProgress.phase = 'uploading'
   }
   const setUploadProgress = (progress, fileName = '') => {
     const totalBytes = Math.max(0, Number(progress?.totalBytes ?? progress?.total) || 0)
@@ -381,10 +391,13 @@ export function useDeliveryWorkflow() {
       ? Math.min(100, Math.max(0, Math.round((uploadProgress.receivedBytes / totalBytes) * 100)))
       : 0
   }
+  const setUploadPhase = (phase) => {
+    uploadProgress.phase = phase === 'checking' ? 'checking' : 'uploading'
+  }
   const finishUploadProgress = () => {
     uploadActivityCount = Math.max(0, uploadActivityCount - 1)
     uploadProgress.active = uploadActivityCount > 0
-    if (!uploadProgress.active) uploadProgress.percent = 100
+    if (!uploadProgress.active && uploadProgress.percent >= 100) uploadProgress.phase = 'checking'
   }
   const uploadWithProgress = async (uploadRequest, file, ...args) => {
     const fileName = file?.name || ''
@@ -398,6 +411,10 @@ export function useDeliveryWorkflow() {
         onProgress: (progress) => {
           setUploadProgress(progress, fileName)
           uploadOptions.onProgress?.(progress)
+        },
+        onUploadPhaseChange: (phase) => {
+          setUploadPhase(phase)
+          uploadOptions.onUploadPhaseChange?.(phase)
         }
       }
       const requestArgs = hasOptions ? [...args.slice(0, -1), requestOptions] : [...args, requestOptions]
@@ -10022,6 +10039,7 @@ export function useDeliveryWorkflow() {
     nowText,
     onUploadStart: startUploadProgress,
     onUploadProgress: setUploadProgress,
+    onUploadPhaseChange: setUploadPhase,
     onUploadEnd: finishUploadProgress
   })
   portfolioStudioRef = portfolioStudio

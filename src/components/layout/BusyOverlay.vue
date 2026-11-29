@@ -26,7 +26,12 @@ const slow = ref(false)
 const elapsedSeconds = ref(0)
 const shownLabel = ref('')
 const progressPercent = computed(() => Math.min(100, Math.max(0, Number(props.progress?.percent) || 0)))
-const hasUploadProgress = computed(() => Boolean(props.progress?.active && props.progress?.totalBytes > 0))
+const hasUploadProgress = computed(() => Boolean(
+  props.progress?.totalBytes > 0 && (props.progress?.active || props.progress?.phase === 'checking')
+))
+const displayLabel = computed(() => props.progress?.phase === 'checking'
+  ? '正在检查…'
+  : shownLabel.value || '处理中，请稍候…')
 
 let showTimer = null
 let slowTimer = null
@@ -103,7 +108,7 @@ onBeforeUnmount(clearTimers)
       <div class="busy-card">
         <span class="busy-spinner" aria-hidden="true"></span>
         <div class="busy-copy">
-          <strong>{{ shownLabel || '处理中，请稍候…' }}</strong>
+          <strong>{{ displayLabel }}</strong>
           <div v-if="hasUploadProgress" class="busy-upload-progress">
             <div class="busy-upload-progress-label">
               <span>{{ props.progress.fileName ? `正在上传：${props.progress.fileName}` : '上传进度' }}</span>

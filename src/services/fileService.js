@@ -29,10 +29,13 @@ const SHA256_ROUND_CONSTANTS = [
 // 默认 1 MiB，在直传和 Tunnel 回退之间保持一致的分片粒度。
 export const UPLOAD_CHUNK_SIZE_BYTES = 1024 * 1024
 export const UPLOAD_CONCURRENCY = 4
+// 小文件用一次请求，避免分片落盘、合并和多次请求的额外开销。
+export const SMALL_UPLOAD_THRESHOLD_BYTES = 8 * 1024 * 1024
 const MAX_UPLOAD_RETRIES = 3
 const UPLOAD_RETRY_DELAYS_MS = [500, 1000, 2000]
 const DIRECT_UPLOAD_PROBE_TIMEOUT_MS = 2500
 const DIRECT_UPLOAD_REQUEST_TIMEOUT_MS = 20000
+const SINGLE_UPLOAD_REQUEST_TIMEOUT_MS = 60000
 const DIRECT_UPLOAD_PROBE_CACHE_MS = 30000
 const DIRECT_UPLOAD_ORIGIN = String(import.meta.env?.VITE_UPLOAD_DIRECT_ORIGIN || '')
   .trim()
@@ -214,6 +217,19 @@ const directChunkApi = (origin, pathPrefix) => {
           'X-Upload-Offset': String(offset)
         }
       }
+    ),
+    uploadContent: (sessionId, body, contentType, onUploadProgress) => requestWithTimeout(
+      `${sessionPath(sessionId)}/content`,
+      {
+        method: 'PUT',
+        body,
+        rawBody: true,
+        onUploadProgress,
+        headers: {
+          'Content-Type': contentType || 'application/octet-stream'
+        }
+      },
+      SINGLE_UPLOAD_REQUEST_TIMEOUT_MS
     )
   }
 }
@@ -227,19 +243,21 @@ export const createUploadTransport = async ({
   directPathPrefix = 'files',
   uploadChunk,
   uploadPart,
+  uploadContent,
   uploadStatus,
   directUpload = true
 } = {}) => {
   const tunnel = {
     uploadChunk,
     uploadPart,
+    uploadContent,
     uploadStatus,
     direct: false,
     relay: false,
     isDirectActive: () => false,
     getActiveUploadRoute: () => 'tunnel'
   }
-  if (!directUpload || (!uploadChunk && !uploadPart)) return tunnel
+  if (!directUpload || (!uploadChunk && !uploadPart && !uploadContent)) return tunnel
 
   const routes = []
   const seenOrigins = new Set()
@@ -304,6 +322,9 @@ export const createUploadTransport = async ({
     uploadPart: uploadPart
       ? routedRequest('uploadPart', uploadPart)
       : uploadPart,
+    uploadContent: uploadContent
+      ? routedRequest('uploadContent', uploadContent)
+      : uploadContent,
     uploadStatus,
     direct: activeRoute.name === 'direct',
     relay: activeRoute.name === 'relay',
@@ -510,11 +531,17 @@ export const uploadFile = async (file, purpose = 'lesson-asset', options = {}) =
     relayOrigin: options.relayOrigin,
     directPathPrefix: 'files',
     directUpload: options.directUpload,
+    singleRequest: options.singleRequest ?? (
+      file.size <= SMALL_UPLOAD_THRESHOLD_BYTES
+      && options.chunkSizeBytes == null
+      && options.concurrency == null
+    ),
     onProgress: options.onProgress,
     chunkSizeBytes: options.chunkSizeBytes,
     concurrency: options.concurrency,
     maxRetries: options.maxRetries
   })
+  options.onUploadPhaseChange?.('checking')
   const fileId = session.fileId || session.id
   const completed = await api.files.completeUpload(session.fileUploadSessionId || session.sessionId, {
     sizeBytes: file.size,
@@ -541,11 +568,17 @@ export const uploadCoursewareFile = async (file, options = {}) => {
     relayOrigin: options.relayOrigin,
     directPathPrefix: 'courseware',
     directUpload: options.directUpload,
+    singleRequest: options.singleRequest ?? (
+      file.size <= SMALL_UPLOAD_THRESHOLD_BYTES
+      && options.chunkSizeBytes == null
+      && options.concurrency == null
+    ),
     onProgress: options.onProgress,
     chunkSizeBytes: options.chunkSizeBytes,
     concurrency: options.concurrency,
     maxRetries: options.maxRetries
   })
+  options.onUploadPhaseChange?.('checking')
   const completed = await api.courseware.completeUpload(
     session.fileUploadSessionId || session.sessionId,
     { sizeBytes: file.size, sha256: digest },
@@ -590,9 +623,20 @@ export const putUploadSessionContent = async (
       directPathPrefix: options.directPathPrefix,
       uploadChunk: options.uploadChunk,
       uploadPart: options.uploadPart,
+      uploadContent: uploadRequest,
       uploadStatus: options.uploadStatus,
       directUpload: options.directUpload
     })
+    const sessionId = session?.fileUploadSessionId || session?.sessionId || session?.id
+    if (options.singleRequest && typeof transport.uploadContent === 'function') {
+      notifyUploadProgress(options.onProgress, 0, body.size)
+      await transport.uploadContent(sessionId, body, contentType, (progress) => {
+        const loaded = Math.min(Number(progress?.loaded) || 0, body.size)
+        notifyUploadProgress(options.onProgress, loaded, body.size)
+      })
+      notifyUploadProgress(options.onProgress, body.size, body.size)
+      return { sessionId, sizeBytes: body.size }
+    }
     return uploadBlobByChunks(session, body, {
       contentType,
       uploadChunk: transport.uploadChunk,

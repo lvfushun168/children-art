@@ -7,7 +7,8 @@ const {
   uploadCoursewareFile,
   uploadFile,
   UPLOAD_CHUNK_SIZE_BYTES,
-  UPLOAD_CONCURRENCY
+  UPLOAD_CONCURRENCY,
+  SMALL_UPLOAD_THRESHOLD_BYTES
 } =
   await import('../src/services/fileService.js')
 
@@ -97,7 +98,8 @@ test('sends the courseware validation profile through the three-step chunked upl
   }, async () => {
     const result = await uploadFile(file, 'lesson-7-asset', {
       sha256: 'a'.repeat(64),
-      validationProfile: 'COURSEWARE'
+      validationProfile: 'COURSEWARE',
+      singleRequest: false
     })
 
     assert.equal(result.id, 34)
@@ -132,12 +134,56 @@ test('uses the dedicated courseware chunk endpoint for courseware uploads', asyn
     }
     return jsonResponse({ data: { id: '41', originalFilename: file.name, sizeBytes: file.size }, meta: {} })
   }, async () => {
-    await uploadCoursewareFile(file, { sha256: 'd'.repeat(64) })
+    await uploadCoursewareFile(file, { sha256: 'd'.repeat(64), singleRequest: false })
   })
 
   assert.equal(calls[1].options.method, 'PUT')
   assert.match(String(calls[1].url), /courseware\/upload-sessions\/31\/parts\/0$/)
   assert.equal(calls[1].options.headers['X-Upload-Offset'], '0')
+})
+
+test('uses one routed request for small files and keeps the completion phase separate', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: '小文件.jpg' })
+  const calls = []
+  const progress = []
+  const phases = []
+  const directOrigin = 'https://small-file-direct.example'
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path === `${directOrigin}/actuator/health/liveness`) return jsonResponse({ status: 'UP' })
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '18', fileId: '28', expectedSize: file.size,
+        mediaType: file.type, originalFilename: file.name,
+        expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN', receivedBytes: 0,
+        uploadUrl: '/api/v1/files/upload-sessions/18/content'
+      }, meta: {} })
+    }
+    if (path === `${directOrigin}/api/v1/files/upload-sessions/18/content`) {
+      assert.equal(options.method, 'PUT')
+      assert.equal((await options.body.arrayBuffer()).byteLength, file.size)
+      return jsonResponse({ data: { sessionId: '18', sizeBytes: file.size, sha256: 'a'.repeat(64) }, meta: {} })
+    }
+    return jsonResponse({ data: { id: '28', originalFilename: file.name, sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    const result = await uploadFile(file, 'artwork', {
+      sha256: 'a'.repeat(64),
+      directOrigin,
+      onProgress: (event) => progress.push(event),
+      onUploadPhaseChange: (phase) => phases.push(phase)
+    })
+
+    assert.equal(result.id, 28)
+  })
+
+  assert.equal(SMALL_UPLOAD_THRESHOLD_BYTES, 8 * 1024 * 1024)
+  assert.equal(calls.filter(({ url }) => url.includes('/parts/')).length, 0)
+  assert.equal(calls.filter(({ url, options }) => url.endsWith('/content') && options.method === 'PUT').length, 1)
+  assert.equal(progress.at(-1).percent, 100)
+  assert.deepEqual(phases, ['checking'])
 })
 
 test('uploads a file in concurrent chunks and completes with the original digest', async () => {

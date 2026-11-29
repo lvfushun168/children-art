@@ -37,6 +37,9 @@ const DIRECT_UPLOAD_PROBE_CACHE_MS = 30000
 const DIRECT_UPLOAD_ORIGIN = String(import.meta.env?.VITE_UPLOAD_DIRECT_ORIGIN || '')
   .trim()
   .replace(/\/+$/, '')
+const RELAY_UPLOAD_ORIGIN = String(import.meta.env?.VITE_UPLOAD_RELAY_ORIGIN || '')
+  .trim()
+  .replace(/\/+$/, '')
 const directProbeCache = new Map()
 const directProbePromises = new Map()
 
@@ -213,45 +216,97 @@ const directChunkApi = (origin, pathPrefix) => {
   }
 }
 
-const fallbackOnTransportError = (directRequest, tunnelRequest, state) => async (...args) => {
-  if (!state.direct) return tunnelRequest(...args)
-  try {
-    return await directRequest(...args)
-  } catch (error) {
-    if (!isRetryableUploadError(error)) throw error
-    state.direct = false
-    return tunnelRequest(...args)
-  }
-}
-
 /**
- * 创建当前上传会话使用的分片传输接口，直连失败时切换到 Tunnel。
+ * 创建当前上传会话使用的分片传输接口，按 IPv6 直传、中转机、Tunnel 的顺序切换。
  */
 export const createUploadTransport = async ({
   directOrigin = DIRECT_UPLOAD_ORIGIN,
+  relayOrigin = RELAY_UPLOAD_ORIGIN,
   directPathPrefix = 'files',
   uploadChunk,
   uploadPart,
   uploadStatus,
   directUpload = true
 } = {}) => {
-  const tunnel = { uploadChunk, uploadPart, uploadStatus, direct: false }
-  const normalizedOrigin = normalizeDirectUploadOrigin(directOrigin)
-  if (!directUpload || !normalizedOrigin || (!uploadChunk && !uploadPart)) return tunnel
-  if (!(await probeDirectUpload(normalizedOrigin))) return tunnel
+  const tunnel = {
+    uploadChunk,
+    uploadPart,
+    uploadStatus,
+    direct: false,
+    relay: false,
+    isDirectActive: () => false,
+    getActiveUploadRoute: () => 'tunnel'
+  }
+  if (!directUpload || (!uploadChunk && !uploadPart)) return tunnel
 
-  const direct = directChunkApi(normalizedOrigin, directPathPrefix)
-  const state = { direct: true }
+  const routes = []
+  const seenOrigins = new Set()
+  const addRoute = (name, origin) => {
+    const normalizedOrigin = normalizeDirectUploadOrigin(origin)
+    if (!normalizedOrigin || seenOrigins.has(normalizedOrigin)) return
+    seenOrigins.add(normalizedOrigin)
+    routes.push({ name, origin: normalizedOrigin, api: directChunkApi(normalizedOrigin, directPathPrefix) })
+  }
+  addRoute('direct', directOrigin)
+  addRoute('relay', relayOrigin)
+  if (!routes.length) return tunnel
+
+  let activeRoute = null
+  let activeRouteIndex = -1
+  let switchPromise = null
+
+  const setNextAvailableRoute = async (failedRoute = null) => {
+    if (failedRoute && activeRoute !== failedRoute) return activeRoute
+    if (!switchPromise) {
+      switchPromise = (async () => {
+        for (let index = activeRouteIndex + 1; index < routes.length; index += 1) {
+          const candidate = routes[index]
+          if (await probeDirectUpload(candidate.origin)) {
+            activeRoute = candidate
+            activeRouteIndex = index
+            return candidate
+          }
+        }
+        activeRoute = null
+        activeRouteIndex = routes.length
+        return null
+      })().finally(() => {
+        switchPromise = null
+      })
+    }
+    return switchPromise
+  }
+
+  await setNextAvailableRoute()
+  if (!activeRoute) return tunnel
+
+  const state = { activeRoute }
+  const routedRequest = (requestName, tunnelRequest) => async (...args) => {
+    while (state.activeRoute) {
+      const route = state.activeRoute
+      try {
+        return await route.api[requestName](...args)
+      } catch (error) {
+        if (!isRetryableUploadError(error)) throw error
+        await setNextAvailableRoute(route)
+        state.activeRoute = activeRoute
+      }
+    }
+    return tunnelRequest(...args)
+  }
+
   return {
     uploadChunk: uploadChunk
-      ? fallbackOnTransportError(direct.uploadChunk, uploadChunk, state)
+      ? routedRequest('uploadChunk', uploadChunk)
       : uploadChunk,
     uploadPart: uploadPart
-      ? fallbackOnTransportError(direct.uploadPart, uploadPart, state)
+      ? routedRequest('uploadPart', uploadPart)
       : uploadPart,
     uploadStatus,
-    direct: true,
-    isDirectActive: () => state.direct
+    direct: activeRoute.name === 'direct',
+    relay: activeRoute.name === 'relay',
+    isDirectActive: () => state.activeRoute?.name === 'direct',
+    getActiveUploadRoute: () => state.activeRoute?.name || 'tunnel'
   }
 }
 
@@ -437,6 +492,7 @@ export const uploadFile = async (file, purpose = 'lesson-asset', options = {}) =
     uploadPart: api.files.uploadPart,
     uploadStatus: api.files.uploadStatus,
     directOrigin: options.directOrigin,
+    relayOrigin: options.relayOrigin,
     directPathPrefix: 'files',
     directUpload: options.directUpload,
     onProgress: options.onProgress,
@@ -467,6 +523,7 @@ export const uploadCoursewareFile = async (file, options = {}) => {
     uploadPart: api.courseware.uploadPart,
     uploadStatus: api.courseware.uploadStatus,
     directOrigin: options.directOrigin,
+    relayOrigin: options.relayOrigin,
     directPathPrefix: 'courseware',
     directUpload: options.directUpload,
     onProgress: options.onProgress,
@@ -514,6 +571,7 @@ export const putUploadSessionContent = async (
   if (body instanceof Blob && options.uploadChunk) {
     const transport = await createUploadTransport({
       directOrigin: options.directOrigin,
+      relayOrigin: options.relayOrigin,
       directPathPrefix: options.directPathPrefix,
       uploadChunk: options.uploadChunk,
       uploadPart: options.uploadPart,

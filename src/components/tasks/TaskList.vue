@@ -278,7 +278,6 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
               searchable
               search-placeholder="输入学生姓名搜索"
             />
-            <small class="field-hint">仅可选择已有的在读或请假学生，创建后将生成本节课独立的临时班。</small>
           </label>
           <label>本次课题<input v-model="lessonDraft.topic" maxlength="255" placeholder="可选，如：素描考级" /></label>
           <label>

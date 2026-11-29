@@ -343,6 +343,181 @@ test('uses the direct upload origin for courseware parts after a successful prob
   assert.equal(calls.at(-1).url, '/api/v1/courseware/upload-sessions/56/complete')
 })
 
+test('uses the relay origin when the IPv6 direct probe fails', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: '中转.jpg' })
+  const calls = []
+  const directOrigin = 'https://direct-unavailable-for-relay.example'
+  const relayOrigin = 'https://relay-success.example'
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path === `${directOrigin}/actuator/health/liveness`) throw new TypeError('IPv6 不可达')
+    if (path === `${relayOrigin}/actuator/health/liveness`) return jsonResponse({ status: 'UP' })
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '57', fileId: '67', expectedSize: file.size,
+        mediaType: file.type, originalFilename: file.name,
+        expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN', receivedBytes: 0,
+        uploadUrl: '/api/v1/files/upload-sessions/57/content'
+      }, meta: {} })
+    }
+    if (path.startsWith(relayOrigin) && path.includes('/parts/')) {
+      const size = (await options.body.arrayBuffer()).byteLength
+      return jsonResponse({ data: { chunkSizeBytes: size, receivedBytes: size }, meta: {} })
+    }
+    return jsonResponse({ data: { id: '67', originalFilename: file.name, sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    await uploadFile(file, 'artwork', {
+      sha256: 'd'.repeat(64),
+      directOrigin,
+      relayOrigin,
+      chunkSizeBytes: 2,
+      concurrency: 1
+    })
+  })
+
+  const partCalls = calls.filter(({ url }) => url.includes('/parts/'))
+  assert.equal(partCalls.length, 2)
+  assert.ok(partCalls.every(({ url }) => url.startsWith(`${relayOrigin}/api/v1/`)))
+  assert.equal(calls.filter(({ url }) => url.startsWith('/api/v1/files/upload-sessions/57/parts/')).length, 0)
+})
+
+test('uses the relay origin for courseware parts when IPv6 is unavailable', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3, 4])], {
+    type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  })
+  Object.defineProperty(file, 'name', { value: '中转课件.pptx' })
+  const calls = []
+  const directOrigin = 'https://direct-courseware-unavailable.example'
+  const relayOrigin = 'https://relay-courseware.example'
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path === `${directOrigin}/actuator/health/liveness`) throw new TypeError('IPv6 不可达')
+    if (path === `${relayOrigin}/actuator/health/liveness`) return jsonResponse({ status: 'UP' })
+    if (path.endsWith('/courseware/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '60', fileId: '70', expectedSize: file.size,
+        mediaType: file.type, originalFilename: file.name,
+        expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN', receivedBytes: 0,
+        uploadUrl: '/api/v1/courseware/upload-sessions/60/content'
+      }, meta: {} })
+    }
+    if (path.startsWith(relayOrigin) && path.includes('/courseware/upload-sessions/60/parts/')) {
+      const size = (await options.body.arrayBuffer()).byteLength
+      return jsonResponse({ data: { chunkSizeBytes: size, receivedBytes: size }, meta: {} })
+    }
+    return jsonResponse({ data: { id: '70', originalFilename: file.name, sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    await uploadCoursewareFile(file, {
+      sha256: 'a'.repeat(64),
+      directOrigin,
+      relayOrigin,
+      chunkSizeBytes: 2,
+      concurrency: 1
+    })
+  })
+
+  const partCalls = calls.filter(({ url }) => url.includes('/parts/'))
+  assert.equal(partCalls.length, 2)
+  assert.ok(partCalls.every(({ url }) => url.startsWith(`${relayOrigin}/api/v1/courseware/`)))
+})
+
+test('switches from IPv6 direct upload to the relay without recreating the session', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: '直传中断转中转.jpg' })
+  const calls = []
+  const directOrigin = 'https://direct-interrupted-for-relay.example'
+  const relayOrigin = 'https://relay-after-interruption.example'
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path === `${directOrigin}/actuator/health/liveness` || path === `${relayOrigin}/actuator/health/liveness`) {
+      return jsonResponse({ status: 'UP' })
+    }
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '58', fileId: '68', expectedSize: file.size,
+        mediaType: file.type, originalFilename: file.name,
+        expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN', receivedBytes: 0,
+        uploadUrl: '/api/v1/files/upload-sessions/58/content'
+      }, meta: {} })
+    }
+    if (path.startsWith(directOrigin) && path.includes('/parts/')) throw new TypeError('IPv6 直传中断')
+    if (path.startsWith(relayOrigin) && path.includes('/parts/')) {
+      const size = (await options.body.arrayBuffer()).byteLength
+      return jsonResponse({ data: { chunkSizeBytes: size, receivedBytes: size }, meta: {} })
+    }
+    return jsonResponse({ data: { id: '68', originalFilename: file.name, sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    await uploadFile(file, 'artwork', {
+      sha256: 'e'.repeat(64),
+      directOrigin,
+      relayOrigin,
+      chunkSizeBytes: 2,
+      concurrency: 1
+    })
+  })
+
+  const partCalls = calls.filter(({ url }) => url.includes('/parts/'))
+  assert.deepEqual(partCalls.map(({ url }) => url), [
+    `${directOrigin}/api/v1/files/upload-sessions/58/parts/0`,
+    `${relayOrigin}/api/v1/files/upload-sessions/58/parts/0`,
+    `${relayOrigin}/api/v1/files/upload-sessions/58/parts/1`
+  ])
+  assert.equal(calls.filter(({ url }) => url.endsWith('/files/upload-sessions')).length, 1)
+})
+
+test('falls back from the relay to the Tunnel after a relay transport failure', async () => {
+  const file = new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: '中转失败回退.jpg' })
+  const calls = []
+  const directOrigin = 'https://direct-before-relay-failure.example'
+  const relayOrigin = 'https://relay-failure.example'
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path === `${directOrigin}/actuator/health/liveness` || path === `${relayOrigin}/actuator/health/liveness`) {
+      return jsonResponse({ status: 'UP' })
+    }
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '59', fileId: '69', expectedSize: file.size,
+        mediaType: file.type, originalFilename: file.name,
+        expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN', receivedBytes: 0,
+        uploadUrl: '/api/v1/files/upload-sessions/59/content'
+      }, meta: {} })
+    }
+    if (path.startsWith(directOrigin) && path.includes('/parts/')) throw new TypeError('IPv6 直传失败')
+    if (path.startsWith(relayOrigin) && path.includes('/parts/')) throw new TypeError('中转链路失败')
+    if (path.includes('/parts/')) {
+      const size = (await options.body.arrayBuffer()).byteLength
+      return jsonResponse({ data: { chunkSizeBytes: size, receivedBytes: size }, meta: {} })
+    }
+    return jsonResponse({ data: { id: '69', originalFilename: file.name, sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    await uploadFile(file, 'artwork', {
+      sha256: 'f'.repeat(64),
+      directOrigin,
+      relayOrigin,
+      chunkSizeBytes: 2,
+      concurrency: 1
+    })
+  })
+
+  const partCalls = calls.filter(({ url }) => url.includes('/parts/'))
+  assert.deepEqual(partCalls.map(({ url }) => url), [
+    `${directOrigin}/api/v1/files/upload-sessions/59/parts/0`,
+    `${relayOrigin}/api/v1/files/upload-sessions/59/parts/0`,
+    '/api/v1/files/upload-sessions/59/parts/0'
+  ])
+})
+
 test('falls back to the Tunnel when the direct upload probe fails', async () => {
   const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
   Object.defineProperty(file, 'name', { value: '回退.jpg' })
@@ -426,6 +601,7 @@ test('does not hide direct-upload business errors behind the Tunnel fallback', a
   Object.defineProperty(file, 'name', { value: '业务错误.jpg' })
   const calls = []
   const directOrigin = 'https://direct-business-error.example'
+  const relayOrigin = 'https://relay-business-error.example'
 
   await assert.rejects(
     withTemporaryFetch(async (url, options) => {
@@ -447,6 +623,7 @@ test('does not hide direct-upload business errors behind the Tunnel fallback', a
     }, () => uploadFile(file, 'artwork', {
       sha256: 'b'.repeat(64),
       directOrigin,
+      relayOrigin,
       chunkSizeBytes: 2,
       concurrency: 1
     })),
@@ -454,4 +631,5 @@ test('does not hide direct-upload business errors behind the Tunnel fallback', a
   )
 
   assert.equal(calls.filter(({ url }) => url.includes('/parts/') && !url.startsWith(directOrigin)).length, 0)
+  assert.equal(calls.filter(({ url }) => url === `${relayOrigin}/actuator/health/liveness`).length, 0)
 })

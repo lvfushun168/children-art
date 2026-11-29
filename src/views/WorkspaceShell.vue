@@ -373,7 +373,11 @@ onBeforeRouteUpdate(async (to, from) => {
       @open-supervision="openNav('supervision')"
     />
 
-    <BusyOverlay :active="Boolean(state.isProcessing)" :label="state.processingAction" />
+    <BusyOverlay
+      :active="Boolean(state.isProcessing || state.uploadProgress?.active)"
+      :label="state.processingAction"
+      :progress="state.uploadProgress"
+    />
     <div v-if="activeJobCount && !state.isProcessing" class="job-chip" role="status" aria-live="polite">
       <span class="btn-spinner" aria-hidden="true"></span>
       <span>{{ activeJobCount }} 个 AI 任务后台处理中，可以先去做别的，完成后回来查看</span>

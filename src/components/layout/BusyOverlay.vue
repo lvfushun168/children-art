@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps({
   active: {
@@ -9,6 +9,10 @@ const props = defineProps({
   label: {
     type: String,
     default: ''
+  },
+  progress: {
+    type: Object,
+    default: null
   }
 })
 
@@ -21,6 +25,8 @@ const visible = ref(false)
 const slow = ref(false)
 const elapsedSeconds = ref(0)
 const shownLabel = ref('')
+const progressPercent = computed(() => Math.min(100, Math.max(0, Number(props.progress?.percent) || 0)))
+const hasUploadProgress = computed(() => Boolean(props.progress?.active && props.progress?.totalBytes > 0))
 
 let showTimer = null
 let slowTimer = null
@@ -98,6 +104,22 @@ onBeforeUnmount(clearTimers)
         <span class="busy-spinner" aria-hidden="true"></span>
         <div class="busy-copy">
           <strong>{{ shownLabel || '处理中，请稍候…' }}</strong>
+          <div v-if="hasUploadProgress" class="busy-upload-progress">
+            <div class="busy-upload-progress-label">
+              <span>{{ props.progress.fileName ? `正在上传：${props.progress.fileName}` : '上传进度' }}</span>
+              <strong>{{ progressPercent }}%</strong>
+            </div>
+            <div
+              class="busy-upload-progress-track"
+              role="progressbar"
+              aria-label="文件上传进度"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="progressPercent"
+            >
+              <span :style="{ width: `${progressPercent}%` }"></span>
+            </div>
+          </div>
           <small v-if="slow">已等待 {{ elapsedSeconds }} 秒，请不要关闭或刷新页面</small>
         </div>
       </div>

@@ -94,19 +94,21 @@ export const api = {
   files: {
     createUploadSession: (body) => request('/files/upload-sessions', { method: 'POST', body }),
     uploadStatus: (sessionId) => request(`/files/upload-sessions/${id(sessionId)}`),
-    uploadChunk: (sessionId, offset, body, contentType) => request(`/files/upload-sessions/${id(sessionId)}/content`, {
+    uploadChunk: (sessionId, offset, body, contentType, onUploadProgress) => request(`/files/upload-sessions/${id(sessionId)}/content`, {
       method: 'PATCH',
       body,
       rawBody: true,
+      onUploadProgress,
       headers: {
         'Content-Type': contentType || 'application/octet-stream',
         'X-Upload-Offset': String(offset)
       }
     }),
-    uploadPart: (sessionId, partIndex, offset, body, contentType) => request(`/files/upload-sessions/${id(sessionId)}/parts/${partIndex}`, {
+    uploadPart: (sessionId, partIndex, offset, body, contentType, onUploadProgress) => request(`/files/upload-sessions/${id(sessionId)}/parts/${partIndex}`, {
       method: 'PUT',
       body,
       rawBody: true,
+      onUploadProgress,
       headers: {
         'Content-Type': contentType || 'application/octet-stream',
         'X-Upload-Offset': String(offset)
@@ -134,19 +136,21 @@ export const api = {
     deleteItem: (itemId, version) => request(`/courseware/items/${id(itemId)}${queryString({ version })}`, { method: 'DELETE' }),
     createUploadSession: (body) => request('/courseware/upload-sessions', { method: 'POST', body }),
     uploadStatus: (sessionId) => request(`/courseware/upload-sessions/${id(sessionId)}`),
-    uploadChunk: (sessionId, offset, body, contentType) => request(`/courseware/upload-sessions/${id(sessionId)}/content`, {
+    uploadChunk: (sessionId, offset, body, contentType, onUploadProgress) => request(`/courseware/upload-sessions/${id(sessionId)}/content`, {
       method: 'PATCH',
       body,
       rawBody: true,
+      onUploadProgress,
       headers: {
         'Content-Type': contentType || 'application/octet-stream',
         'X-Upload-Offset': String(offset)
       }
     }),
-    uploadPart: (sessionId, partIndex, offset, body, contentType) => request(`/courseware/upload-sessions/${id(sessionId)}/parts/${partIndex}`, {
+    uploadPart: (sessionId, partIndex, offset, body, contentType, onUploadProgress) => request(`/courseware/upload-sessions/${id(sessionId)}/parts/${partIndex}`, {
       method: 'PUT',
       body,
       rawBody: true,
+      onUploadProgress,
       headers: {
         'Content-Type': contentType || 'application/octet-stream',
         'X-Upload-Offset': String(offset)

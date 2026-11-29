@@ -3588,6 +3588,49 @@ h2 {
   font-size: 13px;
 }
 
+.busy-upload-progress {
+  display: grid;
+  width: min(360px, calc(100vw - 120px));
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.busy-upload-progress-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.busy-upload-progress-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.busy-upload-progress-label strong {
+  flex: 0 0 auto;
+  color: var(--color-primary);
+  font-size: 13px;
+}
+
+.busy-upload-progress-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+}
+
+.busy-upload-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width 0.12s linear;
+}
+
 .busy-fade-enter-active,
 .busy-fade-leave-active {
   transition: opacity 0.18s ease;

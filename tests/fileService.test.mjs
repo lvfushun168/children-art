@@ -185,6 +185,32 @@ test('uploads a file in concurrent chunks and completes with the original digest
   })
 })
 
+test('reports bytes while concurrent upload parts are still in flight', async () => {
+  const body = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+  const progress = []
+
+  await putUploadSessionContent(
+    { sessionId: 'smooth-progress', expectedSize: body.size, receivedBytes: 0 },
+    body,
+    body.type,
+    'smooth-progress',
+    undefined,
+    {
+      chunkSizeBytes: 2,
+      concurrency: 2,
+      uploadChunk: async () => ({ receivedBytes: body.size }),
+      uploadPart: async (sessionId, partIndex, offset, chunk, contentType, onUploadProgress) => {
+        onUploadProgress?.({ loaded: 1, total: chunk.size, lengthComputable: true })
+        return { chunkSizeBytes: chunk.size, receivedBytes: offset + chunk.size }
+      },
+      onProgress: (event) => progress.push(event)
+    }
+  )
+
+  assert.ok(progress.some((event) => event.receivedBytes === 2 && event.receivedBytes < event.totalBytes))
+  assert.equal(progress.at(-1).receivedBytes, body.size)
+})
+
 test('retries the same concurrent part when its response is lost', async () => {
   const file = new Blob([new Uint8Array([10, 11, 12, 13])], { type: 'image/jpeg' })
   Object.defineProperty(file, 'name', { value: '断线.jpg' })

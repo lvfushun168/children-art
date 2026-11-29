@@ -80,7 +80,11 @@ import {
   feedbackIsConfirmed,
   saveAndConfirmFeedback
 } from '../services/feedbackWorkflow.js'
-import { sha256ForFile, uploadCoursewareFile, uploadFile } from '../services/fileService'
+import {
+  sha256ForFile,
+  uploadCoursewareFile as uploadCoursewareFileRequest,
+  uploadFile as uploadFileRequest
+} from '../services/fileService'
 import { confirmAction } from '../services/confirmDialog'
 import { clearProtectedMediaCache } from '../services/protectedMediaCache'
 import { markdownToPlainText } from '../services/markdown.js'
@@ -351,6 +355,59 @@ export function useDeliveryWorkflow() {
     if (index >= 0) processingStack.splice(index, 1)
     processingAction.value = processingStack.length ? processingStack[processingStack.length - 1].label : ''
   }
+  const uploadProgress = reactive({
+    active: false,
+    fileName: '',
+    receivedBytes: 0,
+    totalBytes: 0,
+    percent: 0
+  })
+  let uploadActivityCount = 0
+  const startUploadProgress = (fileName = '') => {
+    uploadActivityCount += 1
+    uploadProgress.active = true
+    uploadProgress.fileName = String(fileName || '')
+    uploadProgress.receivedBytes = 0
+    uploadProgress.totalBytes = 0
+    uploadProgress.percent = 0
+  }
+  const setUploadProgress = (progress, fileName = '') => {
+    const totalBytes = Math.max(0, Number(progress?.totalBytes ?? progress?.total) || 0)
+    const receivedBytes = Math.max(0, Number(progress?.receivedBytes ?? progress?.loaded) || 0)
+    uploadProgress.fileName = String(fileName || uploadProgress.fileName || '')
+    uploadProgress.totalBytes = totalBytes
+    uploadProgress.receivedBytes = totalBytes > 0 ? Math.min(receivedBytes, totalBytes) : receivedBytes
+    uploadProgress.percent = totalBytes > 0
+      ? Math.min(100, Math.max(0, Math.round((uploadProgress.receivedBytes / totalBytes) * 100)))
+      : 0
+  }
+  const finishUploadProgress = () => {
+    uploadActivityCount = Math.max(0, uploadActivityCount - 1)
+    uploadProgress.active = uploadActivityCount > 0
+    if (!uploadProgress.active) uploadProgress.percent = 100
+  }
+  const uploadWithProgress = async (uploadRequest, file, ...args) => {
+    const fileName = file?.name || ''
+    startUploadProgress(fileName)
+    try {
+      const options = args.at(-1)
+      const hasOptions = options && typeof options === 'object' && !Array.isArray(options)
+      const uploadOptions = hasOptions ? options : {}
+      const requestOptions = {
+        ...uploadOptions,
+        onProgress: (progress) => {
+          setUploadProgress(progress, fileName)
+          uploadOptions.onProgress?.(progress)
+        }
+      }
+      const requestArgs = hasOptions ? [...args.slice(0, -1), requestOptions] : [...args, requestOptions]
+      return await uploadRequest(file, ...requestArgs)
+    } finally {
+      finishUploadProgress()
+    }
+  }
+  const uploadFile = (file, purpose, options = {}) => uploadWithProgress(uploadFileRequest, file, purpose, options)
+  const uploadCoursewareFile = (file, options = {}) => uploadWithProgress(uploadCoursewareFileRequest, file, options)
   const jobProgress = reactive({})
   let jobProgressFor = null
   const jobWatchers = new Map()
@@ -9962,7 +10019,10 @@ export function useDeliveryWorkflow() {
     canEditArchiveRecord,
     createArchiveCollection,
     notify,
-    nowText
+    nowText,
+    onUploadStart: startUploadProgress,
+    onUploadProgress: setUploadProgress,
+    onUploadEnd: finishUploadProgress
   })
   portfolioStudioRef = portfolioStudio
   const remoteParentShareUrl = computed(() => remoteStudentShareUrlFor(activeStudentId.value))
@@ -10075,6 +10135,7 @@ export function useDeliveryWorkflow() {
     loginForm,
     showReport,
     processingAction,
+    uploadProgress,
     jobProgress,
     jobProgressFor,
     toast,

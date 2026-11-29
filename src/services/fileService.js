@@ -192,21 +192,23 @@ const directChunkApi = (origin, pathPrefix) => {
   const sessionPath = (sessionId) => `${baseUrl}/${prefix}/upload-sessions/${encodeURIComponent(String(sessionId))}`
 
   return {
-    uploadChunk: (sessionId, offset, body, contentType) => requestWithTimeout(`${sessionPath(sessionId)}/content`, {
+    uploadChunk: (sessionId, offset, body, contentType, onUploadProgress) => requestWithTimeout(`${sessionPath(sessionId)}/content`, {
       method: 'PATCH',
       body,
       rawBody: true,
+      onUploadProgress,
       headers: {
         'Content-Type': contentType || 'application/octet-stream',
         'X-Upload-Offset': String(offset)
       }
     }),
-    uploadPart: (sessionId, partIndex, offset, body, contentType) => requestWithTimeout(
+    uploadPart: (sessionId, partIndex, offset, body, contentType, onUploadProgress) => requestWithTimeout(
       `${sessionPath(sessionId)}/parts/${encodeURIComponent(String(partIndex))}`,
       {
         method: 'PUT',
         body,
         rawBody: true,
+        onUploadProgress,
         headers: {
           'Content-Type': contentType || 'application/octet-stream',
           'X-Upload-Offset': String(offset)
@@ -377,7 +379,10 @@ const uploadBlobBySequentialChunks = async (session, body, {
     while (true) {
       const chunk = body.slice(offset, end, contentType)
       try {
-        const result = await uploadChunk(sessionId, offset, chunk, contentType)
+        const result = await uploadChunk(sessionId, offset, chunk, contentType, (progress) => {
+          const loaded = Math.min(Number(progress?.loaded) || 0, chunk.size)
+          notifyUploadProgress(onProgress, offset + loaded, totalBytes)
+        })
         const receivedBytes = finiteOffset(result?.receivedBytes, -1)
         if (receivedBytes < end || receivedBytes > totalBytes) {
           throw new Error('服务器返回的上传进度无效')
@@ -427,10 +432,12 @@ const uploadBlobByConcurrentParts = async (session, body, {
   const totalParts = Math.ceil(totalBytes / effectiveChunkSize)
   const workerCount = Math.max(1, Math.min(finiteOffset(concurrency, UPLOAD_CONCURRENCY), totalParts))
   const completedPartSizes = new Map()
+  const activePartProgress = new Map()
   let nextPartIndex = 0
   notifyUploadProgress(onProgress, 0, totalBytes)
 
   const progressBytes = () => [...completedPartSizes.values()].reduce((sum, value) => sum + value, 0)
+    + [...activePartProgress.values()].reduce((sum, value) => sum + value, 0)
 
   const uploadPartWithRetry = async (partIndex) => {
     const offset = partIndex * effectiveChunkSize
@@ -440,13 +447,21 @@ const uploadBlobByConcurrentParts = async (session, body, {
 
     while (true) {
       try {
-        const result = await uploadPart(sessionId, partIndex, offset, chunk, contentType)
+        activePartProgress.set(partIndex, 0)
+        const result = await uploadPart(sessionId, partIndex, offset, chunk, contentType, (progress) => {
+          const loaded = Math.min(Number(progress?.loaded) || 0, chunk.size)
+          activePartProgress.set(partIndex, loaded)
+          notifyUploadProgress(onProgress, progressBytes(), totalBytes)
+        })
         const reportedSize = finiteOffset(result?.chunkSizeBytes, chunk.size)
         if (reportedSize !== chunk.size) throw new Error('服务器返回的分片大小无效')
+        activePartProgress.delete(partIndex)
         completedPartSizes.set(partIndex, chunk.size)
         notifyUploadProgress(onProgress, progressBytes(), totalBytes)
         return
       } catch (error) {
+        activePartProgress.delete(partIndex)
+        notifyUploadProgress(onProgress, progressBytes(), totalBytes)
         if (!isRetryableUploadError(error) || attempt >= retryLimit) throw error
         await waitBeforeRetry(attempt)
         attempt += 1

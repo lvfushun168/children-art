@@ -30,6 +30,7 @@ test.afterEach(() => {
   clearSession()
   clearProtectedMediaCache()
   delete globalThis.fetch
+  delete globalThis.XMLHttpRequest
 })
 
 test('unwraps API envelopes and adds idempotency keys to writes', async () => {
@@ -44,6 +45,62 @@ test('unwraps API envelopes and adds idempotency keys to writes', async () => {
   assert.deepEqual(result, { id: '7' })
   assert.match(received.headers['Idempotency-Key'], /^children-art:/)
   assert.equal(JSON.parse(received.body).name, '小明')
+})
+
+test('reports raw upload progress through XMLHttpRequest while preserving the response wrapper', async () => {
+  const progress = []
+  let sentBody
+  let sentHeaders = {}
+
+  class FakeXHR {
+    constructor() {
+      this.upload = {}
+      this.status = 0
+      this.statusText = ''
+    }
+
+    open(method, url, async) {
+      this.method = method
+      this.url = url
+      this.async = async
+    }
+
+    setRequestHeader(name, value) {
+      sentHeaders[name] = value
+    }
+
+    getAllResponseHeaders() {
+      return 'content-type: application/json\r\nx-request-id: xhr-1\r\n'
+    }
+
+    send(body) {
+      sentBody = body
+      this.upload.onprogress?.({ loaded: 2, total: 4, lengthComputable: true })
+      this.status = 200
+      this.statusText = 'OK'
+      this.responseText = JSON.stringify({ data: { ok: true }, meta: {}, error: null })
+      this.onload()
+    }
+
+    abort() {
+      this.onabort?.()
+    }
+  }
+
+  globalThis.XMLHttpRequest = FakeXHR
+  const result = await request('/files/upload-sessions/1/content', {
+    method: 'PATCH',
+    rawBody: true,
+    body: new Blob(['1234']),
+    headers: { 'X-Upload-Offset': '0' },
+    onUploadProgress: (event) => progress.push(event)
+  })
+
+  assert.deepEqual(result, { ok: true })
+  assert.equal(sentBody.size, 4)
+  assert.equal(sentHeaders['X-Upload-Offset'], '0')
+  assert.equal(progress[0].loaded, 2)
+  assert.equal(progress[0].total, 4)
 })
 
 test('keeps idempotency keys ASCII-safe for Chinese filenames and labels', () => {

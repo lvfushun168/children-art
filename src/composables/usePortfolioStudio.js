@@ -102,7 +102,10 @@ export function usePortfolioStudio(context) {
     isAdmin,
     canEditArchiveRecord,
     notify,
-    nowText
+    nowText,
+    onUploadStart,
+    onUploadProgress,
+    onUploadEnd
   } = context
 
   const portfolioProjects = reactive([])
@@ -817,6 +820,7 @@ export function usePortfolioStudio(context) {
       notify('请先生成浏览器端 PDF 文件')
       return null
     }
+    onUploadStart?.(result.fileName || '作品集 PDF')
     try {
       const blob = result.blob
       const digest = await sha256ForFile(blob)
@@ -849,7 +853,8 @@ export function usePortfolioStudio(context) {
       await putUploadSessionContent(session, blob, 'application/pdf', 'portfolio-export', api.files.uploadContent, {
         uploadChunk: api.files.uploadChunk,
         uploadPart: api.files.uploadPart,
-        uploadStatus: api.files.uploadStatus
+        uploadStatus: api.files.uploadStatus,
+        onProgress: (progress) => onUploadProgress?.(progress, result.fileName || '作品集 PDF')
       })
       const exportRecord = await api.portfolio.completeExport(session.fileUploadSessionId, { sizeBytes: blob.size, sha256: digest }, createIdempotencyKey(`portfolio-export:${project.studentId}:${digest}`))
       const job = { ...exportRecord, id: fromApiId(exportRecord.id), fileName: exportRecord.fileName || result.fileName, fileUrl: exportRecord.downloadUrl || '', pageCount: exportRecord.pageCount || result.pageCount, exportedAt: exportRecord.exportedAt || new Date().toISOString(), status: '已导出' }
@@ -860,6 +865,8 @@ export function usePortfolioStudio(context) {
     } catch (error) {
       notify(error?.message || '作品集导出登记失败')
       return null
+    } finally {
+      onUploadEnd?.()
     }
   }
 

@@ -173,6 +173,116 @@ const errorFromResponse = async (response, url) => {
   })
 }
 
+const responseHeadersFromXhr = (xhr) => {
+  const headers = new Headers()
+  String(xhr.getAllResponseHeaders?.() || '')
+    .trim()
+    .split(/\r?\n/)
+    .forEach((line) => {
+      const separator = line.indexOf(':')
+      if (separator <= 0) return
+      headers.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim())
+    })
+  return headers
+}
+
+const xhrResponse = (xhr, responseType) => {
+  const value = responseType === 'blob' || responseType === 'arrayBuffer' ? xhr.response : xhr.responseText
+  const text = async () => {
+    if (typeof value === 'string') return value
+    if (value instanceof Blob) return value.text()
+    if (value instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(value))
+    return value == null ? '' : String(value)
+  }
+  return {
+    status: xhr.status,
+    ok: xhr.status >= 200 && xhr.status < 300,
+    statusText: xhr.statusText || '',
+    headers: responseHeadersFromXhr(xhr),
+    text,
+    json: async () => JSON.parse(await text()),
+    blob: async () => value instanceof Blob ? value : new Blob([value == null ? '' : value]),
+    arrayBuffer: async () => {
+      if (value instanceof ArrayBuffer) return value
+      if (value instanceof Blob) return value.arrayBuffer()
+      return new TextEncoder().encode(await text()).buffer
+    }
+  }
+}
+
+const abortError = () => {
+  if (typeof DOMException === 'function') return new DOMException('请求已取消', 'AbortError')
+  const error = new Error('请求已取消')
+  error.name = 'AbortError'
+  return error
+}
+
+const requestWithUploadProgress = (url, {
+  method,
+  headers,
+  body,
+  responseType,
+  signal,
+  onUploadProgress
+}) => new Promise((resolve, reject) => {
+  const xhr = new XMLHttpRequest()
+  let settled = false
+
+  const cleanup = () => {
+    signal?.removeEventListener?.('abort', abort)
+    if (xhr.upload) xhr.upload.onprogress = null
+  }
+  const succeed = () => {
+    if (settled) return
+    settled = true
+    cleanup()
+    resolve(xhrResponse(xhr, responseType))
+  }
+  const fail = (error) => {
+    if (settled) return
+    settled = true
+    cleanup()
+    reject(error)
+  }
+  const abort = () => {
+    try { xhr.abort() } catch { /* 已结束的 XHR 无需再次取消。 */ }
+    fail(abortError())
+  }
+
+  try {
+    xhr.open(method, url, true)
+    if (responseType === 'blob' || responseType === 'arrayBuffer') xhr.responseType = responseType === 'arrayBuffer' ? 'arraybuffer' : 'blob'
+    Object.entries(headers || {}).forEach(([name, value]) => {
+      if (value !== undefined && value !== null) xhr.setRequestHeader(name, String(value))
+    })
+    if (xhr.upload && typeof onUploadProgress === 'function') {
+      xhr.upload.onprogress = (event) => {
+        try {
+          onUploadProgress({
+            loaded: Number(event.loaded) || 0,
+            total: Number(event.total) || 0,
+            lengthComputable: Boolean(event.lengthComputable)
+          })
+        } catch {
+          // 进度展示不能影响当前分片请求。
+        }
+      }
+    }
+    xhr.onload = succeed
+    xhr.onerror = () => fail(new Error('网络连接失败'))
+    xhr.ontimeout = () => fail(new Error('请求超时'))
+    xhr.onabort = () => fail(abortError())
+    if (signal?.aborted) {
+      abort()
+      return
+    }
+    signal?.addEventListener?.('abort', abort, { once: true })
+    xhr.send(body)
+  } catch (error) {
+    fail(error)
+  }
+})
+
 const unwrap = (payload, response) => {
   if (payload === null || payload === undefined) return payload
   if (payload && Object.prototype.hasOwnProperty.call(payload, 'error') && payload.error) {
@@ -224,7 +334,8 @@ export const request = async (path, options = {}, retry = true) => {
     rawBody = false,
     idempotencyKey,
     signal,
-    keepalive = false
+    keepalive = false,
+    onUploadProgress
   } = options
   const url = resolveUrl(path)
   const upperMethod = String(method).toUpperCase()
@@ -250,7 +361,21 @@ export const request = async (path, options = {}, retry = true) => {
 
   let response
   try {
-    response = await fetch(url, { method: upperMethod, headers: requestHeaders, body: requestBody, signal, keepalive })
+    const canTrackUpload = typeof onUploadProgress === 'function'
+      && typeof XMLHttpRequest === 'function'
+      && rawBody
+      && (body instanceof Blob || body instanceof ArrayBuffer)
+      && !keepalive
+    response = canTrackUpload
+      ? await requestWithUploadProgress(url, {
+        method: upperMethod,
+        headers: requestHeaders,
+        body: requestBody,
+        responseType,
+        signal,
+        onUploadProgress
+      })
+      : await fetch(url, { method: upperMethod, headers: requestHeaders, body: requestBody, signal, keepalive })
   } catch (error) {
     notifyApiRequest({ method: upperMethod, path: requestPath, url, status: 0, ok: false, cached: false, durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt })
     throw new ApiError(error?.message || '网络连接失败', { code: 'NETWORK_ERROR', url })

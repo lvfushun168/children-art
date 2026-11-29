@@ -1,5 +1,6 @@
 import { loadProtectedBlobUrl } from './fileService.js'
 import { recordApiCacheHit } from './apiClient.js'
+import { clearLocalOriginalCache, localOriginalUrl } from './localOriginalCache.js'
 import { clearMediaRequestQueue, enqueueMediaRequest } from './mediaRequestQueue.js'
 
 export const protectedMediaCache = new Map()
@@ -13,6 +14,13 @@ const contentPath = (fileId, variant) => variant === 'preview'
 export const protectedMediaUrl = (fileId, { variant = 'original', priority = 'low' } = {}) => {
   if (!fileId) return Promise.resolve('')
   const normalizedVariant = normalizeVariant(variant)
+  if (normalizedVariant === 'original') {
+    const localUrl = localOriginalUrl(fileId)
+    if (localUrl) {
+      recordApiCacheHit(contentPath(fileId, normalizedVariant))
+      return Promise.resolve(localUrl)
+    }
+  }
   const key = cacheKey(fileId, normalizedVariant)
   if (!protectedMediaCache.has(key)) {
     const promise = enqueueMediaRequest(
@@ -48,4 +56,5 @@ export const clearProtectedMediaCache = () => {
   })
   protectedMediaCache.clear()
   clearMediaRequestQueue()
+  clearLocalOriginalCache()
 }

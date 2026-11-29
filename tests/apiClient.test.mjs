@@ -14,6 +14,7 @@ const { clearSession, createIdempotencyKey, getAccessToken, getApiRequestStats, 
 const { api } = await import('../src/services/api.js')
 const { downloadProtectedFile } = await import('../src/services/fileService.js')
 const { clearProtectedMediaCache, protectedMediaUrl } = await import('../src/services/protectedMediaCache.js')
+const { rememberLocalOriginal } = await import('../src/services/localOriginalCache.js')
 const { mapArchiveRecord, mapArchiveVersion, mapArtwork, mapAsset, mapCloudArchiveBatch, mapCloudArchiveJob, mapCourse, mapExternalLink, mapFeedback, mapHomework, mapIdentityPermission, mapJob, mapLesson, mapPage, mapPreparationMemory, mapQualityReview, mapSharePage, mapSupervisionLesson, mapTeacherArchive, mapTodo, mapTotalFeedback, mapTouchTask, mapWheat, sameId } = await import('../src/services/mappers.js')
 
 const response = (status, payload, contentType = 'application/json') => ({
@@ -907,6 +908,20 @@ test('keeps preview and original protected media requests isolated', async () =>
     '/api/v1/files/42/preview'
   ])
   assert.equal(getApiRequestStats().find((item) => item.key.endsWith('/api/v1/files/42/preview'))?.cacheHits, 1)
+})
+
+test('prefers a locally retained original before requesting protected content', async () => {
+  let contentRequests = 0
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/files/42/content')) contentRequests += 1
+    return response(200, new Blob(['remote-image']), 'image/jpeg')
+  }
+
+  rememberLocalOriginal('42', new Blob(['local-image'], { type: 'image/jpeg' }))
+  const url = await protectedMediaUrl('42', { variant: 'original' })
+
+  assert.match(url, /^blob:/)
+  assert.equal(contentRequests, 0)
 })
 
 test('removes a failed protected media request so retry can start again', async () => {

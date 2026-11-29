@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { createIdempotencyKey, request } from './apiClient.js'
+import { rememberLocalOriginal } from './localOriginalCache.js'
 import { mapFile } from './mappers.js'
 
 const SHA256_INITIAL_HASH = [
@@ -547,7 +548,9 @@ export const uploadFile = async (file, purpose = 'lesson-asset', options = {}) =
     sizeBytes: file.size,
     sha256: digest
   }, options.idempotencyKey || createIdempotencyKey(`file:${purpose}`))
-  return mapFile(completed || { ...session, id: fileId, sizeBytes: file.size, sha256: digest, originalFilename: file.name, mediaType })
+  const result = mapFile(completed || { ...session, id: fileId, sizeBytes: file.size, sha256: digest, originalFilename: file.name, mediaType })
+  if (/^image\//i.test(mediaType) && result?.id) rememberLocalOriginal(result.id, file)
+  return result
 }
 
 export const uploadCoursewareFile = async (file, options = {}) => {

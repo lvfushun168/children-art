@@ -1622,6 +1622,21 @@
   border: 0 !important;
 }
 
+.file-drop-paste-zone.is-dragging {
+  border-color: var(--color-primary) !important;
+  outline: 2px dashed color-mix(in srgb, var(--color-primary) 72%, transparent);
+  outline-offset: -2px;
+  background: var(--color-primary-soft) !important;
+}
+
+.file-drop-paste-zone.is-clickable {
+  cursor: pointer;
+}
+
+.file-drop-paste-zone.is-disabled {
+  cursor: not-allowed !important;
+}
+
 @media (max-width: 980px) {
   .material-section-card {
     padding: 14px;
@@ -15237,6 +15252,66 @@ textarea:focus,
   border-color: var(--color-primary);
   outline: 2px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
   outline-offset: 1px;
+}
+
+.delivery-upload-dropzone {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  width: 100%;
+  min-height: 72px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  gap: 2px 8px;
+  border-radius: 9px;
+  text-align: left;
+}
+
+.delivery-upload-dropzone > :first-child {
+  grid-row: 1 / span 2;
+}
+
+.delivery-upload-dropzone strong {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.delivery-upload-dropzone small {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.delivery-upload-dropzone:hover small,
+.delivery-upload-dropzone.is-dragging small {
+  color: inherit;
+}
+
+.drawer-add-artwork.delivery-upload-dropzone {
+  justify-self: stretch;
+}
+
+.mobile-student-record-upload.delivery-upload-dropzone {
+  justify-self: stretch;
+}
+
+.artwork-empty-upload-copy {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  color: var(--color-primary);
+  text-align: center;
+}
+
+.artwork-empty-upload-copy strong {
+  font-size: 14px;
+}
+
+.artwork-empty-upload-copy small {
+  color: var(--color-muted);
+  font-size: 11px;
 }
 
 .delivery-upload-failures {

@@ -7,13 +7,13 @@ import AdaptiveSelect from '../components/common/AdaptiveSelect.vue'
 import CoursewareFolderTreeNode from '../components/courseware/CoursewareFolderTreeNode.vue'
 import CoursewarePreviewDialog from '../components/courseware/CoursewarePreviewDialog.vue'
 import PageHead from '../components/layout/PageHead.vue'
+import FileDropPasteZone from '../components/common/FileDropPasteZone.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
   groupLabel: { type: String, default: '素材档案' }
 })
 const emit = defineEmits(['back-to-group'])
-const uploadInput = ref(null)
 const expandedFolders = ref(new Set())
 const previewOpen = ref(false)
 const previewTarget = ref(null)
@@ -122,10 +122,7 @@ const selectFolder = async (folder) => {
 }
 
 const goRoot = () => props.state.openCoursewareFolder?.(null)
-const openUpload = () => uploadInput.value?.click()
-const handleUpload = async (event) => {
-  const files = [...(event.target.files || [])]
-  event.target.value = ''
+const handleUpload = async (files) => {
   for (const file of files) await props.state.uploadCourseware?.(file, currentFolderId.value, file.name)
 }
 
@@ -264,8 +261,16 @@ onMounted(async () => {
             </template>
           </div>
           <div class="courseware-content-actions">
-            <button v-if="state.canManageCourseware" class="primary" type="button" @click="openUpload"><AppIcon name="upload" :size="15" />上传课件</button>
-            <input ref="uploadInput" class="visually-hidden" type="file" multiple accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pps,.ppsx" @change="handleUpload" />
+            <FileDropPasteZone
+              v-if="state.canManageCourseware"
+              class="primary"
+              multiple
+              accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pps,.ppsx"
+              title="支持点击选择、拖拽文件；复制图片后可粘贴上传"
+              @files="handleUpload"
+            >
+              <AppIcon name="upload" :size="15" />上传课件
+            </FileDropPasteZone>
           </div>
         </div>
 

@@ -14,6 +14,7 @@ import StudentDeliveryBoard from './StudentDeliveryBoard.vue'
 import TeacherEffectPreview from './TeacherEffectPreview.vue'
 import ProtectedMedia from '../common/ProtectedMedia.vue'
 import MarkdownEditor from '../common/MarkdownEditor.vue'
+import FileDropPasteZone from '../common/FileDropPasteZone.vue'
 import { sameId } from '../../services/mappers'
 import { useBackLayer } from '../../composables/useBackLayer'
 import { markdownToPlainText } from '../../services/markdown.js'
@@ -31,8 +32,6 @@ const emit = defineEmits(['navigate', 'back'])
 
 const showResourceDrawer = ref(false)
 const showContentSettings = ref(false)
-const materialReplaceInput = ref(null)
-const replaceTarget = ref(null)
 const showSharePreview = ref(false)
 const showTeacherEffectDrawer = ref(false)
 const teacherEffectPreviewRef = ref(null)
@@ -188,6 +187,7 @@ const materialSections = computed(() => {
       description: '本节课的示范作品和绘画步骤',
       category: MATERIAL_CATEGORIES.REFERENCE,
       uploadLabel: '上传范画',
+      dropHint: '拖拽图片到这里，或按 Ctrl+V 粘贴',
       accept: 'image/*',
       empty: '尚未上传范画',
       kind: 'image',
@@ -199,6 +199,7 @@ const materialSections = computed(() => {
       description: '教学照片和视频',
       category: MATERIAL_CATEGORIES.CLASSROOM,
       uploadLabel: '添加照片和视频',
+      dropHint: '拖拽照片或视频到这里，或按 Ctrl+V 粘贴图片',
       accept: 'image/*,video/*',
       empty: '尚未添加课堂记录',
       kind: 'media',
@@ -299,10 +300,6 @@ const handleMaterialTabKeydown = (event, currentKey) => {
   activeMaterialSectionKey.value = nextKey
   if (typeof document !== 'undefined') document.getElementById(`material-tab-${nextKey}`)?.focus()
 }
-const replaceAccept = computed(() => {
-  if (replaceTarget.value?.category === MATERIAL_CATEGORIES.CLASSROOM) return 'image/*,video/*'
-  return 'image/*'
-})
 const resourceFilterOptions = computed(() => [
   '全部',
   '同主题',
@@ -473,19 +470,10 @@ const openResourceDrawer = async () => {
     resourceLoading.value = false
   }
 }
-const openMaterialReplace = (material, category) => {
-  replaceTarget.value = { material, category }
-  const trigger = () => materialReplaceInput.value?.click()
-  if (typeof window !== 'undefined' && window.requestAnimationFrame) window.requestAnimationFrame(trigger)
-  else trigger()
-}
-const handleMaterialReplace = async (event) => {
-  const file = event.target.files?.[0]
-  const target = replaceTarget.value
-  event.target.value = ''
-  replaceTarget.value = null
-  if (!file || !target) return
-  await props.state.replaceLessonMaterial(target.material, file, target.category)
+const handleMaterialReplace = async (files, material, category) => {
+  const file = files?.[0]
+  if (!file || !material) return
+  await props.state.replaceLessonMaterial(material, file, category)
 }
 // 系统返回手势：先关闭抽屉，再逐步回到上一步，最后才离开课次。
 useBackLayer(() => props.state.currentStep > 0 && !props.state.showReport, () => goToStep(props.state.currentStep - 1), { escapable: false })
@@ -501,7 +489,6 @@ watch(() => props.state.activeTask.id, () => {
   showContentSettings.value = false
   showTeacherEffectDrawer.value = false
   activeMaterialSectionKey.value = 'reference'
-  replaceTarget.value = null
   showSharePreview.value = false
   resourceSearch.value = ''
   resourceFilter.value = '全部'
@@ -718,10 +705,15 @@ watch(homeworkEditorOpen, async (open) => {
                     <strong>{{ activeMaterialSection.title }}</strong>
                   </div>
                   <div class="material-section-actions">
-                    <label class="file-button material-upload-button">
+                    <FileDropPasteZone
+                      class="file-button material-upload-button"
+                      :accept="activeMaterialSection.accept || undefined"
+                      multiple
+                      :title="`支持点击选择、拖拽文件；复制图片后可粘贴到${activeMaterialSection.title}`"
+                      @files="(files) => state.uploadLessonMaterial(files, activeMaterialSection.category)"
+                    >
                       <AppIcon name="upload" :size="15" />{{ activeMaterialSection.uploadLabel }}
-                      <input type="file" :accept="activeMaterialSection.accept || undefined" multiple @change="state.uploadLessonMaterial($event, activeMaterialSection.category)" />
-                    </label>
+                    </FileDropPasteZone>
                   </div>
                 </div>
                 <small>{{ activeMaterialSection.materials.length }} 个文件 · {{ activeMaterialSection.description }}</small>
@@ -729,23 +721,41 @@ watch(homeworkEditorOpen, async (open) => {
             </header>
 
             <div class="material-card-grid">
-              <label v-if="!activeMaterialSection.materials.length" class="material-add-tile">
+              <FileDropPasteZone
+                class="material-add-tile material-upload-tile"
+                :accept="activeMaterialSection.accept || undefined"
+                multiple
+                :title="`支持点击选择、拖拽文件；复制图片后可粘贴到${activeMaterialSection.title}`"
+                @files="(files) => state.uploadLessonMaterial(files, activeMaterialSection.category)"
+              >
                 <span class="material-add-icon" aria-hidden="true">＋</span>
                 <strong>{{ activeMaterialSection.uploadLabel }}</strong>
-                <input type="file" :accept="activeMaterialSection.accept || undefined" multiple @change="state.uploadLessonMaterial($event, activeMaterialSection.category)" />
-              </label>
+                <small>{{ activeMaterialSection.dropHint }}</small>
+              </FileDropPasteZone>
               <article v-for="material in activeMaterialSection.materials" :key="material.id" class="material-media-card" :class="{ 'material-card-hidden': !material.visible }">
-                <div class="material-visual">
-                  <button v-if="material.type !== '课堂视频'" class="material-replace-trigger" type="button" @click="openMaterialReplace(material, activeMaterialSection.category)">
-                    <ProtectedMedia :file-id="material.fileId" :src="material.image" :alt="material.title" />
-                    <span aria-hidden="true"><AppIcon name="upload" :size="16" /></span>
-                  </button>
-                  <div v-else class="material-video-frame">
-                    <ProtectedMedia tag="video" :file-id="material.fileId" :src="material.image" controls preload="metadata" :aria-label="material.title" />
-                    <button class="material-video-replace" type="button" @click="openMaterialReplace(material, activeMaterialSection.category)"><AppIcon name="upload" :size="14" />替换</button>
-                  </div>
-                  <button class="material-remove-icon" type="button" :aria-label="`删除${material.title || activeMaterialSection.title}`" @click="state.removeLessonMaterial(material)"><AppIcon name="delete" :size="15" /></button>
-                </div>
+                <FileDropPasteZone
+                  tag="div"
+                  class="material-visual"
+                  focusable
+                  role="group"
+                  :aria-label="`替换${material.title || activeMaterialSection.title}`"
+                  :accept="activeMaterialSection.accept || undefined"
+                  :input-id="`material-replace-${material.id}`"
+                  :title="`支持拖拽文件；复制图片后可粘贴以替换${material.title || activeMaterialSection.title}`"
+                  @files="(files) => handleMaterialReplace(files, material, activeMaterialSection.category)"
+                >
+                  <template #default="{ open }">
+                    <button v-if="material.type !== '课堂视频'" class="material-replace-trigger" type="button" @click.stop="open">
+                      <ProtectedMedia :file-id="material.fileId" :src="material.image" :alt="material.title" />
+                      <span aria-hidden="true"><AppIcon name="upload" :size="16" /></span>
+                    </button>
+                    <div v-else class="material-video-frame">
+                      <ProtectedMedia tag="video" :file-id="material.fileId" :src="material.image" controls preload="metadata" :aria-label="material.title" />
+                      <button class="material-video-replace" type="button" @click.stop="open"><AppIcon name="upload" :size="14" />替换</button>
+                    </div>
+                    <button class="material-remove-icon" type="button" :aria-label="`删除${material.title || activeMaterialSection.title}`" @click.stop="state.removeLessonMaterial(material)"><AppIcon name="delete" :size="15" /></button>
+                  </template>
+                </FileDropPasteZone>
                 <div class="material-card-copy">
                   <div class="material-card-title">
                     <span>{{ isReferenceMaterialType(material.type || material.assetType) ? '范画' : material.type }}</span>
@@ -789,7 +799,6 @@ watch(homeworkEditorOpen, async (open) => {
           </article>
         </section>
 
-        <input ref="materialReplaceInput" class="visually-hidden" type="file" :accept="replaceAccept" @change="handleMaterialReplace" />
       </section>
 
       <section v-if="state.currentStep === 2" class="step-panel">

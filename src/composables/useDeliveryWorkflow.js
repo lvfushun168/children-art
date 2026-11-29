@@ -85,6 +85,7 @@ import {
   uploadCoursewareFile as uploadCoursewareFileRequest,
   uploadFile as uploadFileRequest
 } from '../services/fileService'
+import { filesFromInput } from '../services/fileDropPaste.js'
 import { confirmAction } from '../services/confirmDialog'
 import { clearProtectedMediaCache } from '../services/protectedMediaCache'
 import { markdownToPlainText } from '../services/markdown.js'
@@ -1855,8 +1856,8 @@ export function useDeliveryWorkflow() {
     })
   }
 
-  const uploadLessonMaterial = (event, category = MATERIAL_CATEGORIES.REFERENCE) => {
-    const files = [...(event.target.files || [])]
+  const uploadLessonMaterial = (input, category = MATERIAL_CATEGORIES.REFERENCE) => {
+    const files = filesFromInput(input)
     if (!files.length) return
     files.forEach((file, index) => {
       const url = URL.createObjectURL(file)
@@ -1875,7 +1876,7 @@ export function useDeliveryWorkflow() {
       })
     })
     materialsConfirmedEmpty.value = false
-    event.target.value = ''
+    if (input?.target) input.target.value = ''
   }
 
   const removeLessonMaterial = (material) => {
@@ -2674,8 +2675,8 @@ export function useDeliveryWorkflow() {
     }, 1600)
   }
 
-  const updateImage = (event, row, replaceIndex = null) => {
-    const files = [...(event.target.files || [])]
+  const updateImage = (input, row, replaceIndex = null) => {
+    const files = filesFromInput(input)
     if (!files.length) return
     if (!Array.isArray(row.images)) row.images = row.image ? [row.image] : []
     const urls = files.map((file) => URL.createObjectURL(file))
@@ -2689,7 +2690,7 @@ export function useDeliveryWorkflow() {
     row.processedImage = ''
     row.imageProcessStatus = '未处理'
     row.imageProcessError = ''
-    event.target.value = ''
+    if (input?.target) input.target.value = ''
   }
 
   const removeStudentImage = (row, index) => {
@@ -6107,9 +6108,9 @@ export function useDeliveryWorkflow() {
       '')
   }
 
-  const remoteUploadLessonMaterial = async (event, category = MATERIAL_CATEGORIES.REFERENCE) => {
-    const files = [...(event.target.files || [])]
-    event.target.value = ''
+  const remoteUploadLessonMaterial = async (input, category = MATERIAL_CATEGORIES.REFERENCE) => {
+    const files = filesFromInput(input)
+    if (input?.target) input.target.value = ''
     return remoteUploadLessonMaterialFiles(files, category)
   }
 
@@ -6332,9 +6333,9 @@ export function useDeliveryWorkflow() {
     return result
   }
 
-  const remoteUploadStudentRecord = async (event, row) => {
-    const files = [...(event.target.files || [])]
-    event.target.value = ''
+  const remoteUploadStudentRecord = async (input, row) => {
+    const files = filesFromInput(input)
+    if (input?.target) input.target.value = ''
     if (!files.length || !row?.studentId || !activeTask.value?.id) return false
     const result = await remoteUploadStudentRecordFiles(files, row)
     return Boolean(result?.uploaded)
@@ -6367,9 +6368,9 @@ export function useDeliveryWorkflow() {
     return true
   }
 
-  const remoteReplaceStudentRecord = async (event, row, record) => {
-    const file = [...(event.target.files || [])][0]
-    event.target.value = ''
+  const remoteReplaceStudentRecord = async (input, row, record) => {
+    const file = filesFromInput(input)[0]
+    if (input?.target) input.target.value = ''
     if (!file || !row?.studentId || !record?.id || !activeTask.value?.id) return false
     const result = await runRemote('正在重新上传学生记录...', async () => {
       const uploaded = await uploadFile(file, `lesson-${activeTask.value.id}-student-record-${row.studentId}`)
@@ -6480,18 +6481,18 @@ export function useDeliveryWorkflow() {
     return { uploaded: boundItems.length, failed }
   }
 
-  const remoteUpdateImage = async (event, row, replaceIndex = null) => {
-    const files = [...(event.target.files || [])]
-    event.target.value = ''
+  const remoteUpdateImage = async (input, row, replaceIndex = null) => {
+    const files = filesFromInput(input)
+    if (input?.target) input.target.value = ''
     if (!files.length || !row?.studentId || !activeTask.value?.id) return
     const result = await runRemote('正在上传学生作品...', () => uploadArtworkFiles(files, row), '')
     if (result?.failed?.length) notify(`${result.failed.length} 个作品上传失败，可点击失败文件重试：${result.failed.map((item) => item.name).join('、')}`)
     return Boolean(result?.uploaded)
   }
 
-  const remoteReplaceStudentImage = async (event, row) => {
-    const files = [...(event.target.files || [])]
-    event.target.value = ''
+  const remoteReplaceStudentImage = async (input, row) => {
+    const files = filesFromInput(input)
+    if (input?.target) input.target.value = ''
     const file = files[0]
     if (!file || !row?.studentId || !activeTask.value?.id) return false
 

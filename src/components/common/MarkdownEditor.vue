@@ -2,6 +2,8 @@
 import { computed, nextTick, ref } from 'vue'
 import MarkdownContent from './MarkdownContent.vue'
 import { markdownToPlainText } from '../../services/markdown.js'
+import FileDropPasteZone from './FileDropPasteZone.vue'
+import { filesFromClipboard } from '../../services/fileDropPaste.js'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -11,7 +13,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'upload-image'])
 const textarea = ref(null)
-const imageInput = ref(null)
+const imageDropZone = ref(null)
 const plainTextLength = computed(() => Array.from(markdownToPlainText(props.modelValue)).length)
 
 const updateValue = (value) => emit('update:modelValue', value)
@@ -43,6 +45,7 @@ const insertPair = (left, right, fallback) => {
 const insertLink = () => insertText('[链接文字](https://)', 1, 5)
 
 const handlePaste = (event) => {
+  if (filesFromClipboard(event.clipboardData).length) return
   const html = event.clipboardData?.getData('text/html') || ''
   const plainText = event.clipboardData?.getData('text/plain') || ''
   if (!html.trim() || html.trim() === plainText.trim()) return
@@ -50,9 +53,8 @@ const handlePaste = (event) => {
   insertText(html)
 }
 
-const handleImageChange = (event) => {
-  const file = event.target.files?.[0]
-  event.target.value = ''
+const handleImageFiles = (files) => {
+  const file = files?.[0]
   if (!file) return
   emit('upload-image', file, (markdown) => {
     if (markdown) insertText(markdown)
@@ -65,7 +67,14 @@ defineExpose({ focus, insertText })
 </script>
 
 <template>
-  <div class="markdown-editor">
+  <FileDropPasteZone
+    ref="imageDropZone"
+    tag="div"
+    class="markdown-editor"
+    :disabled="imageUploading"
+    title="支持拖拽图片；复制图片后可在编辑区粘贴"
+    @files="handleImageFiles"
+  >
     <div class="markdown-editor-toolbar" role="toolbar" aria-label="任务内容格式工具">
       <button type="button" class="ghost" title="粗体" @click="insertPair('**', '**', '粗体')"><strong>B</strong></button>
       <button type="button" class="ghost" title="斜体" @click="insertPair('*', '*', '斜体')"><em>I</em></button>
@@ -73,10 +82,9 @@ defineExpose({ focus, insertText })
       <button type="button" class="ghost" title="项目列表" @click="insertText('- ')">列表</button>
       <button type="button" class="ghost" title="引用" @click="insertText('> ')">引用</button>
       <button type="button" class="ghost" title="链接" @click="insertLink">链接</button>
-      <button type="button" class="ghost" :disabled="imageUploading" @click="imageInput?.click()">
+      <button type="button" class="ghost" :disabled="imageUploading" @click="imageDropZone?.open()">
         {{ imageUploading ? '上传中…' : '插入图片' }}
       </button>
-      <input ref="imageInput" class="visually-hidden" type="file" accept="image/*" @change="handleImageChange" />
     </div>
     <div class="markdown-editor-panels">
       <textarea
@@ -96,5 +104,5 @@ defineExpose({ focus, insertText })
     <div class="markdown-editor-footer">
       <span>字数：{{ plainTextLength }}</span>
     </div>
-  </div>
+  </FileDropPasteZone>
 </template>

@@ -17,6 +17,7 @@ import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import { useAutoFilter } from '../composables/useAutoFilter'
 import ProtectedMedia from '../components/common/ProtectedMedia.vue'
+import FileDropPasteZone from '../components/common/FileDropPasteZone.vue'
 import { sameId } from '../services/mappers'
 
 const props = defineProps({
@@ -230,8 +231,8 @@ const save = async () => {
   resetDraft()
 }
 
-const handleWorkImage = (event) => {
-  const file = event.target.files?.[0]
+const handleWorkImage = (files) => {
+  const file = files?.[0]
   if (!file) return
   workDraft.value.artworkFile = file
   workDraft.value.artwork = URL.createObjectURL(file)
@@ -448,10 +449,16 @@ useBackLayer(drawerOpen, returnToList)
               <AdaptiveSelect v-model="workDraft.studentId" :options="studentOptions" />
             </label>
             <label>提交日期<AppDatePicker v-model="workDraft.dateValue" aria-label="提交日期" placeholder="选择提交日期" :clearable="false" /></label>
-            <label class="wide file-button extra-task-file" :class="{ disabled: workMode === 'edit' }">
+            <FileDropPasteZone
+              class="wide file-button extra-task-file"
+              :class="{ disabled: workMode === 'edit' }"
+              accept="image/*"
+              :disabled="workMode === 'edit'"
+              title="支持点击、拖拽或粘贴图片"
+              @files="handleWorkImage"
+            >
               选择作品图片
-              <input type="file" accept="image/*" :disabled="workMode === 'edit'" @change="handleWorkImage" />
-            </label>
+            </FileDropPasteZone>
             <label class="wide">作品标题<input v-model="workDraft.title" placeholder="例如：浩浩的课外小鱼练习" /></label>
             <label class="wide">作品说明<textarea v-model="workDraft.description" rows="3" /></label>
             <label class="wide">标签<input v-model="workDraft.tagsText" placeholder="使用逗号或顿号分隔" /></label>

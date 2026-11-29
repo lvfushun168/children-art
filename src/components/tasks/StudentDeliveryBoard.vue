@@ -9,6 +9,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ProtectedMedia from '../common/ProtectedMedia.vue'
 import AppIcon from '../common/AppIcon.vue'
 import AppStatusTag from '../common/AppStatusTag.vue'
+import FileDropPasteZone from '../common/FileDropPasteZone.vue'
 import { sameId } from '../../services/mappers'
 import { useBackLayer } from '../../composables/useBackLayer'
 import { imageTemplateSummary, isClientCanvasTemplate, renderArtworkFile } from '../../services/imageTemplateRenderer'
@@ -369,16 +370,16 @@ const markDraftDirty = (row) => props.state.markStudentDraftDirty?.(row)
 const flushDraft = (row) => props.state.flushStudentDraft?.(row)
 const retryDraft = (row) => flushDraft(row)
 
-const uploadStudentRecords = async (event, row) => {
+const uploadStudentRecords = async (files, row) => {
   if (!row) return
   setActive(row)
-  await props.state.uploadStudentRecord?.(event, row)
+  await props.state.uploadStudentRecord?.(files, row)
 }
 
-const replaceStudentRecord = async (event, row, record) => {
+const replaceStudentRecord = async (files, row, record) => {
   if (!row || !record) return
   setActive(row)
-  await props.state.replaceStudentRecord?.(event, row, record)
+  await props.state.replaceStudentRecord?.(files, row, record)
 }
 
 const removeStudentRecord = async (row, record) => {
@@ -569,11 +570,11 @@ const processCurrentImage = async (row) => {
 
 const confirmDestructiveAction = (message, title = '确认删除', confirmText = '确认删除') => confirmAction({ title, message, confirmText, tone: 'danger' })
 
-const replaceOriginalImage = async (event, row) => {
+const replaceOriginalImage = async (files, row) => {
   if (!row) return
   setActive(row)
   const replace = props.state.replaceStudentImage || props.state.updateImage
-  await replace?.(event, row)
+  await replace?.(files, row)
 }
 
 const removeOriginalArtwork = async (row) => {
@@ -685,20 +686,20 @@ onMounted(() => {
                     <span v-if="image.highlight" class="delivery-highlight-badge" title="高光作品" aria-label="高光作品"><AppIcon name="highlight" :size="12" /></span>
                   </button>
                 </div>
-                <button v-else type="button" class="delivery-empty delivery-empty-action" @click="openArtwork(row)">尚未上传作品，点击上传</button>
-                <label class="delivery-add-artwork" :for="`delivery-artwork-upload-${rowIndex}`">
-                  ＋添加作品
-                  <input
-                    :id="`delivery-artwork-upload-${rowIndex}`"
-                    name="artworkFiles"
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    @change="state.updateImage($event, row)"
-                  />
-                </label>
+                <FileDropPasteZone
+                  class="delivery-add-artwork delivery-upload-dropzone"
+                  accept="image/*"
+                  multiple
+                  :input-id="`delivery-artwork-upload-${rowIndex}`"
+                  :title="`支持点击选择、拖拽或粘贴图片，为${studentFor(row.studentId).name}添加作品`"
+                  @files="state.updateImage($event, row)"
+                >
+                  <AppIcon name="upload" :size="18" />
+                  <strong>{{ workImages(row).length ? '继续添加作品' : '上传学生作品' }}</strong>
+                  <small>拖拽图片，或按 Ctrl/⌘+V 粘贴</small>
+                </FileDropPasteZone>
                 <div class="delivery-artwork-meta">
-                  <span :class="row.imageMatched ? 'ok-text' : 'missing-text'">{{ row.imageMatched ? `已上传 ${row.artworkCount || workImages(row).length || 1} 张` : '待上传' }}</span>
+<!--                  <span :class="row.imageMatched ? 'ok-text' : 'missing-text'">{{ row.imageMatched ? `已上传 ${row.artworkCount || workImages(row).length || 1} 张` : '待上传' }}</span>-->
                   <span v-if="row.highlightCount" class="ok-text"><HighlightMark :size="12" /> {{ row.highlightCount }}</span>
                   <span v-if="row.imageMatched" class="delivery-artwork-version-status" :class="artworkVersionStatusClass(row)">{{ artworkVersionStatus(row) }}</span>
                   <span v-if="artworkProgress(row)" class="delivery-job-progress" :class="{ 'delivery-job-failed': artworkProgress(row).status === 'FAILED' }">{{ jobProgressLabel(artworkProgress(row)) }}</span>
@@ -721,16 +722,16 @@ onMounted(() => {
                         preload="metadata"
                         muted
                       />
-                      <label class="student-record-replace" :for="`student-record-replace-${rowIndex}-${index}`" title="点击媒体或“替换”重新上传" aria-label="替换学生记录">
+                      <FileDropPasteZone
+                        class="student-record-replace"
+                        accept="image/*,video/*"
+                        :input-id="`student-record-replace-${rowIndex}-${index}`"
+                        title="支持点击、拖拽或粘贴图片替换学生记录"
+                        aria-label="替换学生记录"
+                        @files="replaceStudentRecord($event, row, record)"
+                      >
                         <span aria-hidden="true">替换</span>
-                        <input
-                          :id="`student-record-replace-${rowIndex}-${index}`"
-                          name="studentRecordReplacement"
-                          type="file"
-                          accept="image/*,video/*"
-                          @change="replaceStudentRecord($event, row, record)"
-                        />
-                      </label>
+                      </FileDropPasteZone>
                     </div>
                     <input
                       :id="`student-record-name-${rowIndex}-${index}`"
@@ -744,18 +745,18 @@ onMounted(() => {
                     <button type="button" class="student-record-remove" :disabled="state.isProcessing" @click="removeStudentRecord(row, record)"><AppIcon name="delete" :size="14" />删除</button>
                   </article>
                 </div>
-                <div v-else class="student-record-empty">暂无学生记录</div>
-                <label class="delivery-add-student-record" :for="`student-record-upload-${rowIndex}`">
-                  选择文件
-                  <input
-                    :id="`student-record-upload-${rowIndex}`"
-                    name="studentRecordFiles"
-                    type="file"
-                    accept="image/*,video/*"
-                    multiple
-                    @change="uploadStudentRecords($event, row)"
-                  />
-                </label>
+                <FileDropPasteZone
+                  class="delivery-add-student-record delivery-upload-dropzone"
+                  accept="image/*,video/*"
+                  multiple
+                  :input-id="`student-record-upload-${rowIndex}`"
+                  title="支持点击、拖拽照片或视频；复制图片后可粘贴"
+                  @files="uploadStudentRecords($event, row)"
+                >
+                  <AppIcon name="upload" :size="18" />
+                  <strong>{{ studentRecordCountFor(row) ? '继续添加记录' : '上传学生记录' }}</strong>
+                  <small>拖拽照片/视频，或按 Ctrl/⌘+V 粘贴图片</small>
+                </FileDropPasteZone>
                 <small class="student-record-count">{{ studentRecordCountFor(row) }} 个文件</small>
               </td>
               <td class="delivery-record-cell">
@@ -930,32 +931,32 @@ onMounted(() => {
                   @keydown.enter.prevent="renameStudentRecord($event, mobileStudent, record)"
                 />
                 <div class="student-record-mobile-actions">
-                  <label class="ghost" :for="`mobile-student-record-replace-${mobileStudent.studentId}-${index}`">
+                  <FileDropPasteZone
+                    class="ghost"
+                    accept="image/*,video/*"
+                    :input-id="`mobile-student-record-replace-${mobileStudent.studentId}-${index}`"
+                    title="支持点击、拖拽或粘贴图片替换学生记录"
+                    @files="replaceStudentRecord($event, mobileStudent, record)"
+                  >
                     重新上传
-                    <input
-                      :id="`mobile-student-record-replace-${mobileStudent.studentId}-${index}`"
-                      name="mobileStudentRecordReplacement"
-                      type="file"
-                      accept="image/*,video/*"
-                      @change="replaceStudentRecord($event, mobileStudent, record)"
-                    />
-                  </label>
+                  </FileDropPasteZone>
                   <button type="button" class="ghost danger-text" :disabled="state.isProcessing" @click="removeStudentRecord(mobileStudent, record)"><AppIcon name="delete" :size="14" />删除</button>
                 </div>
               </article>
             </div>
             <div v-else class="student-record-empty">暂无学生记录</div>
-            <label class="delivery-add-student-record mobile-student-record-upload" :for="`mobile-student-record-upload-${mobileStudent.studentId}`">
-              选择文件
-              <input
-                :id="`mobile-student-record-upload-${mobileStudent.studentId}`"
-                name="mobileStudentRecordFiles"
-                type="file"
-                accept="image/*,video/*"
-                multiple
-                @change="uploadStudentRecords($event, mobileStudent)"
-              />
-            </label>
+            <FileDropPasteZone
+              class="delivery-add-student-record delivery-upload-dropzone mobile-student-record-upload"
+              accept="image/*,video/*"
+              multiple
+              :input-id="`mobile-student-record-upload-${mobileStudent.studentId}`"
+              title="支持点击、拖拽照片或视频；复制图片后可粘贴"
+              @files="uploadStudentRecords($event, mobileStudent)"
+            >
+              <AppIcon name="upload" :size="18" />
+              <strong>{{ studentRecordCountFor(mobileStudent) ? '继续添加记录' : '上传学生记录' }}</strong>
+              <small>拖拽照片/视频，或按 Ctrl/⌘+V 粘贴图片</small>
+            </FileDropPasteZone>
           </article>
         </section>
 
@@ -1026,10 +1027,18 @@ onMounted(() => {
           <span>第 {{ artworkItems.findIndex((item) => sameId(item.artworkId, artworkItem?.artworkId)) + 1 }}/{{ artworkItems.length }} 张</span>
           <button type="button" class="ghost" @click="switchArtwork(1)">下一张 ›</button>
         </div>
-        <label class="drawer-add-artwork" for="artwork-drawer-upload">
-          ＋ 添加作品（可多选）
-          <input id="artwork-drawer-upload" name="artworkDrawerFiles" type="file" accept="image/*" multiple @change="state.updateImage($event, artworkRow)" />
-        </label>
+        <FileDropPasteZone
+          class="drawer-add-artwork delivery-upload-dropzone"
+          accept="image/*"
+          multiple
+          input-id="artwork-drawer-upload"
+          title="支持点击、拖拽或粘贴图片添加作品"
+          @files="state.updateImage($event, artworkRow)"
+        >
+          <AppIcon name="upload" :size="18" />
+          <strong>{{ artworkItems.length ? '继续添加作品' : '上传学生作品' }}</strong>
+          <small>拖拽图片，或按 Ctrl/⌘+V 粘贴，可多选</small>
+        </FileDropPasteZone>
 
         <label class="drawer-field artwork-name-field" for="artwork-name">
           <span>作品名称</span>
@@ -1062,12 +1071,22 @@ onMounted(() => {
         <section class="artwork-version-list">
           <article class="artwork-version-card" :class="{ selected: selectedImageMode(artworkItem) === 'original' && hasImage(imageAsset(artworkItem, 'original')) }">
             <div class="artwork-version-media">
-              <label class="artwork-media-upload" for="artwork-original-replace" :class="{ empty: !hasImage(imageAsset(artworkItem, 'original')) }" title="点击替换原图">
+              <FileDropPasteZone
+                class="artwork-media-upload"
+                :class="{ empty: !hasImage(imageAsset(artworkItem, 'original')) }"
+                accept="image/*"
+                input-id="artwork-original-replace"
+                title="支持点击、拖拽或粘贴图片替换原图"
+                @files="replaceOriginalImage($event, artworkItem)"
+              >
                 <ProtectedMedia v-if="hasImage(imageAsset(artworkItem, 'original'))" :file-id="imageAsset(artworkItem, 'original').fileId" :src="imageAsset(artworkItem, 'original').src" alt="作品原图" />
-                <span v-else class="delivery-empty">尚未上传原图，点击上传</span>
+                <span v-else class="artwork-empty-upload-copy">
+                  <AppIcon name="upload" :size="22" />
+                  <strong>上传作品原图</strong>
+                  <small>拖拽图片，或按 Ctrl/⌘+V 粘贴</small>
+                </span>
                 <span v-if="hasImage(imageAsset(artworkItem, 'original'))" class="artwork-media-hover-hint" aria-hidden="true"><AppIcon name="upload" :size="18" /></span>
-                <input id="artwork-original-replace" name="artworkOriginalFile" type="file" accept="image/*" @change="replaceOriginalImage($event, artworkItem)" />
-              </label>
+              </FileDropPasteZone>
               <button v-if="hasImage(imageAsset(artworkItem, 'original'))" type="button" class="artwork-remove-button" :disabled="state.isProcessing" title="移除作品" aria-label="移除作品" @click.stop="removeOriginalArtwork(artworkItem)">×</button>
             </div>
             <div class="artwork-version-copy"><strong>原图</strong></div>

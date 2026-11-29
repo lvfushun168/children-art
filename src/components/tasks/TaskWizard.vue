@@ -184,7 +184,6 @@ const materialSections = computed(() => {
     {
       key: 'reference',
       title: '范画',
-      description: '本节课的示范作品和绘画步骤',
       category: MATERIAL_CATEGORIES.REFERENCE,
       uploadLabel: '上传范画',
       dropHint: '拖拽图片到这里，或按 Ctrl+V 粘贴',
@@ -196,7 +195,6 @@ const materialSections = computed(() => {
     {
       key: 'classroom',
       title: '教学风采',
-      description: '教学照片和视频',
       category: MATERIAL_CATEGORIES.CLASSROOM,
       uploadLabel: '添加照片和视频',
       dropHint: '拖拽照片或视频到这里，或按 Ctrl+V 粘贴图片',

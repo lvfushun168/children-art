@@ -781,7 +781,7 @@ onMounted(() => {
                 <p class="delivery-comment-preview">{{ row.comment?.trim() || '可补充只针对这名学生的课评。' }}</p>
                 <span v-if="feedbackProgress(row)" class="delivery-job-progress" :class="{ 'delivery-job-failed': feedbackProgress(row).status === 'FAILED' }">{{ jobProgressLabel(feedbackProgress(row)) }}</span>
                 <div class="delivery-cell-actions">
-                  <button type="button" class="secondary" :disabled="state.isProcessing || feedbackJobActive(row) || !row.record?.trim()" @click="openComment(row)">生成课评</button>
+                  <button type="button" class="secondary" :disabled="state.isProcessing || feedbackJobActive(row) || !row.record?.trim()" @click="openComment(row)">填写/生成课评</button>
                   <SaveStatus v-if="draftStatusTextFor(row, 'comment')" :status="draftSaveState(row)" @retry="retryDraft(row)" />
                 </div>
               </td>

@@ -9,6 +9,7 @@ import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
 import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
+import { buildSelectFilterTag } from '../utils/filterSummary'
 import { normalizeImageTemplate } from '../services/imageTemplateRenderer'
 
 const props = defineProps({
@@ -264,6 +265,16 @@ const save = async () => {
   }
 }
 
+const activeFilterTags = computed(() => [
+  buildSelectFilterTag({
+    key: 'status',
+    prefix: '状态',
+    value: statusInput.value,
+    options: statusOptions,
+    onRemove: () => { statusInput.value = 'all' }
+  })
+].filter(Boolean))
+
 const resetFilters = () => {
   queryInput.value = ''
   statusInput.value = 'all'
@@ -341,7 +352,12 @@ useBackLayer(isDrawerOpen, closeDrawer)
     </aside>
 
     <section v-show="!isMobileFlow || mobileStage === 'list'" class="template-config-content directory-page">
-      <FilterBar @reset="resetFilters">
+      <FilterBar
+        :sheet-title="`筛选${activeLabel}`"
+        :active-filters="activeFilterTags"
+        :result-count="filteredList.length"
+        @reset="resetFilters"
+      >
         <FilterField label="关键词" kind="search">
           <input v-model="queryInput" placeholder="模板名称或模型" />
         </FilterField>

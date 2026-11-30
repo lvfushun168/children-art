@@ -12,6 +12,7 @@ import AdaptiveSelect from '../components/common/AdaptiveSelect.vue'
 import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import { identityStatusClass, identityStatusLabel } from '../data/identity'
+import { buildSelectFilterTag } from '../utils/filterSummary'
 import { sameId } from '../services/mappers'
 
 const props = defineProps({
@@ -59,6 +60,16 @@ const blankCampus = () => ({
   status: 'ENABLED',
   version: 0
 })
+
+const activeFilterTags = computed(() => [
+  buildSelectFilterTag({
+    key: 'status',
+    prefix: '状态',
+    value: status.value,
+    options: statusOptions,
+    onRemove: () => { status.value = 'all' }
+  })
+].filter(Boolean))
 
 const loadCampuses = () => props.state.loadCampuses()
 
@@ -109,7 +120,12 @@ onMounted(loadCampuses)
   </PageHead>
 
   <section class="identity-page campus-management-page">
-    <FilterBar @reset="query = ''; status = 'all'">
+    <FilterBar
+      sheet-title="筛选校区"
+      :active-filters="activeFilterTags"
+      :result-count="filteredCampuses.length"
+      @reset="query = ''; status = 'all'"
+    >
       <FilterField label="关键词" kind="search">
         <input v-model="query" placeholder="校区名称、编码或联系方式" />
       </FilterField>

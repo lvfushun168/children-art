@@ -12,6 +12,7 @@ import ClassLessonGenerationDialog from '../components/masterdata/ClassLessonGen
 import ScheduleCalendar from '../components/schedule/ScheduleCalendar.vue'
 import LessonActionDrawer from '../components/schedule/LessonActionDrawer.vue'
 import LessonEditorDrawer from '../components/schedule/LessonEditorDrawer.vue'
+import { buildSelectFilterTag, findFilterOptionLabel, formatFilterDateRange } from '../utils/filterSummary'
 import {
   endOfMonthValue,
   endOfWeekValue,
@@ -122,6 +123,41 @@ const resetFilters = () => {
   applyPreset('month')
 }
 
+const activeFilterTags = computed(() => [
+  preset.value !== 'month'
+    ? {
+        key: 'range',
+        label: preset.value === 'custom'
+          ? `日期：${formatFilterDateRange(dateFrom.value, dateTo.value)}`
+          : `范围：${findFilterOptionLabel(rangeOptions, preset.value)}`,
+        onRemove: () => applyPreset('month')
+      }
+    : null,
+  buildSelectFilterTag({
+    key: 'teacher',
+    prefix: '老师',
+    value: teacherId.value,
+    options: teacherOptions.value,
+    onRemove: () => { teacherId.value = 'all' }
+  }),
+  buildSelectFilterTag({
+    key: 'class',
+    prefix: '班级',
+    value: classId.value,
+    options: classOptions.value,
+    onRemove: () => { classId.value = 'all' }
+  })
+].filter(Boolean))
+
+const mobileFilterSummary = computed(() => {
+  const scopeText = preset.value === 'custom'
+    ? formatFilterDateRange(dateFrom.value, dateTo.value)
+    : findFilterOptionLabel(rangeOptions, preset.value)
+  const teacherText = teacherId.value === 'all' ? '全部老师' : findFilterOptionLabel(teacherOptions.value, teacherId.value)
+  const classText = classId.value === 'all' ? '' : findFilterOptionLabel(classOptions.value, classId.value)
+  return [scopeText, teacherText, classText].filter(Boolean).join(' · ')
+})
+
 const navigateRange = (direction) => {
   if (!dateFrom.value || !dateTo.value) return
   const mode = preset.value === 'custom' ? 'custom' : calendarMode.value
@@ -213,7 +249,16 @@ onMounted(async () => {
       <button class="primary" type="button" :disabled="!canGenerateLessons" @click="showGenerationDialog = true"><AppIcon name="add" :size="16" />创建固定排课</button>
     </PageHead>
 
-    <FilterBar class="schedule-toolbar" :loading="state.scheduleLoading" @reset="resetFilters">
+    <FilterBar
+      class="schedule-toolbar"
+      :loading="state.scheduleLoading"
+      sheet-title="筛选课表"
+      summary-icon="calendar"
+      :mobile-summary="mobileFilterSummary"
+      :active-filters="activeFilterTags"
+      :result-count="visibleLessons.length"
+      @reset="resetFilters"
+    >
       <FilterField label="查看范围">
         <AdaptiveSelect v-model="preset" :options="rangeOptions" @change="applyPreset" />
       </FilterField>

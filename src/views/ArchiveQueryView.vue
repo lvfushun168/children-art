@@ -16,6 +16,7 @@ import ArchiveImagePreview from '../components/common/ArchiveImagePreview.vue'
 import ProtectedMedia from '../components/common/ProtectedMedia.vue'
 import PaginationBar from '../components/common/PaginationBar.vue'
 import { downloadProtectedFile } from '../services/fileService'
+import { buildDateRangeFilterTag, buildSelectFilterTag } from '../utils/filterSummary'
 import { sameId } from '../services/mappers'
 
 const props = defineProps({
@@ -251,6 +252,178 @@ const resetEffectFilters = () => {
   Object.assign(effectFilter, { teacher: 'all', classId: 'all', classTypeId: 'all', status: 'all', dateStart: '', dateEnd: '' })
   return loadTeacherEffects(1)
 }
+
+const workFilterTags = computed(() => {
+  const filter = props.state.archiveFilter
+  return [
+    buildSelectFilterTag({
+      key: 'student',
+      prefix: '学生',
+      value: filter.studentId,
+      options: studentFilterOptions.value,
+      onRemove: () => {
+        filter.studentId = 'all'
+        void selectFirstIfMissing()
+      }
+    }),
+    buildSelectFilterTag({
+      key: 'class',
+      prefix: '班级',
+      value: filter.classId,
+      options: classFilterOptions.value,
+      onRemove: () => {
+        filter.classId = 'all'
+        void selectFirstIfMissing()
+      }
+    }),
+    buildSelectFilterTag({
+      key: 'teacher',
+      prefix: '老师',
+      value: filter.teacher,
+      options: teacherFilterOptions.value,
+      onRemove: () => {
+        filter.teacher = 'all'
+        void selectFirstIfMissing()
+      }
+    }),
+    buildSelectFilterTag({
+      key: 'source',
+      prefix: '来源',
+      value: filter.sourceType,
+      options: sourceTypeOptions,
+      onRemove: () => {
+        filter.sourceType = 'all'
+        void selectFirstIfMissing()
+      }
+    }),
+    buildSelectFilterTag({
+      key: 'frame',
+      prefix: '装裱',
+      value: filter.frameStatus,
+      options: frameStatusOptions,
+      onRemove: () => {
+        filter.frameStatus = 'all'
+        void selectFirstIfMissing()
+      }
+    }),
+    buildDateRangeFilterTag({
+      key: 'date',
+      prefix: '日期',
+      start: filter.dateStart,
+      end: filter.dateEnd,
+      onRemove: () => {
+        filter.dateStart = ''
+        filter.dateEnd = ''
+        void selectFirstIfMissing()
+      }
+    }),
+    filter.highlightOnly
+      ? {
+          key: 'highlight',
+          label: '只看高光作品',
+          onRemove: () => {
+            filter.highlightOnly = false
+            void selectFirstIfMissing()
+          }
+        }
+      : null
+  ].filter(Boolean)
+})
+
+const lessonFilterTags = computed(() => [
+  buildSelectFilterTag({
+    key: 'class',
+    prefix: '班级',
+    value: lessonFilter.classId,
+    options: classFilterOptions.value,
+    onRemove: () => {
+      lessonFilter.classId = 'all'
+      void loadLessonArchives(1)
+    }
+  }),
+  buildSelectFilterTag({
+    key: 'teacher',
+    prefix: '老师',
+    value: lessonFilter.teacher,
+    options: teacherFilterOptions.value,
+    onRemove: () => {
+      lessonFilter.teacher = 'all'
+      void loadLessonArchives(1)
+    }
+  }),
+  buildDateRangeFilterTag({
+    key: 'date',
+    prefix: '日期',
+    start: lessonFilter.dateStart,
+    end: lessonFilter.dateEnd,
+    onRemove: () => {
+      lessonFilter.dateStart = ''
+      lessonFilter.dateEnd = ''
+      void loadLessonArchives(1)
+    }
+  })
+].filter(Boolean))
+
+const effectFilterTags = computed(() => [
+  buildSelectFilterTag({
+    key: 'teacher',
+    prefix: '老师',
+    value: effectFilter.teacher,
+    options: teacherFilterOptions.value,
+    onRemove: () => {
+      effectFilter.teacher = 'all'
+      void loadTeacherEffects(1)
+    }
+  }),
+  buildSelectFilterTag({
+    key: 'class',
+    prefix: '班级',
+    value: effectFilter.classId,
+    options: classFilterOptions.value,
+    onRemove: () => {
+      effectFilter.classId = 'all'
+      void loadTeacherEffects(1)
+    }
+  }),
+  buildSelectFilterTag({
+    key: 'classType',
+    prefix: '班型',
+    value: effectFilter.classTypeId,
+    options: classTypeOptions.value,
+    onRemove: () => {
+      effectFilter.classTypeId = 'all'
+      void loadTeacherEffects(1)
+    }
+  }),
+  buildSelectFilterTag({
+    key: 'status',
+    prefix: '状态',
+    value: effectFilter.status,
+    options: effectStatusOptions,
+    onRemove: () => {
+      effectFilter.status = 'all'
+      void loadTeacherEffects(1)
+    }
+  }),
+  buildDateRangeFilterTag({
+    key: 'date',
+    prefix: '日期',
+    start: effectFilter.dateStart,
+    end: effectFilter.dateEnd,
+    onRemove: () => {
+      effectFilter.dateStart = ''
+      effectFilter.dateEnd = ''
+      void loadTeacherEffects(1)
+    }
+  })
+].filter(Boolean))
+
+const summarizeTags = (tags, fallback) =>
+  tags.length ? tags.map((tag) => tag.label).join(' · ') : fallback
+
+const workFilterSummary = computed(() => summarizeTags(workFilterTags.value, '全部作品档案'))
+const lessonFilterSummary = computed(() => summarizeTags(lessonFilterTags.value, '全部课堂档案'))
+const effectFilterSummary = computed(() => summarizeTags(effectFilterTags.value, '全部课效档案'))
 
 const toggleRecord = (record) => {
   if (record.archiveStatus === 'CURRENT') return
@@ -599,7 +772,14 @@ useBackLayer(() => showEffectDrawer.value && Boolean(selectedEffect.value), () =
   </section>
 
   <section v-if="activeTab === 'studentWorks'" class="archive-workspace-layout">
-    <FilterBar class="archive-filter-bar" @reset="resetWorkFilters">
+    <FilterBar
+      class="archive-filter-bar"
+      sheet-title="筛选学生作品"
+      :mobile-summary="workFilterSummary"
+      :active-filters="workFilterTags"
+      :result-count="workPage.total"
+      @reset="resetWorkFilters"
+    >
       <FilterField label="学生">
         <AdaptiveSelect v-model="state.archiveFilter.studentId" :options="studentFilterOptions" @change="selectFirstIfMissing" />
       </FilterField>
@@ -674,7 +854,14 @@ useBackLayer(() => showEffectDrawer.value && Boolean(selectedEffect.value), () =
   </section>
 
   <section v-if="activeTab === 'lessons'" class="archive-workspace-layout lesson-archive-layout">
-    <FilterBar class="archive-filter-bar" @reset="resetLessonFilters">
+    <FilterBar
+      class="archive-filter-bar"
+      sheet-title="筛选课堂资料"
+      :mobile-summary="lessonFilterSummary"
+      :active-filters="lessonFilterTags"
+      :result-count="lessonPage.total"
+      @reset="resetLessonFilters"
+    >
       <FilterField label="班级">
         <AdaptiveSelect v-model="lessonFilter.classId" :options="classFilterOptions" @change="loadLessonArchives(1)" />
       </FilterField>
@@ -722,7 +909,14 @@ useBackLayer(() => showEffectDrawer.value && Boolean(selectedEffect.value), () =
   </section>
 
   <section v-if="activeTab === 'teacherEffects'" class="archive-workspace-layout teacher-effect-layout">
-    <FilterBar class="archive-filter-bar" @reset="resetEffectFilters">
+    <FilterBar
+      class="archive-filter-bar"
+      sheet-title="筛选老师课效"
+      :mobile-summary="effectFilterSummary"
+      :active-filters="effectFilterTags"
+      :result-count="effectPage.total"
+      @reset="resetEffectFilters"
+    >
       <FilterField label="老师">
         <AdaptiveSelect v-model="effectFilter.teacher" :options="teacherFilterOptions" @change="loadTeacherEffects(1)" />
       </FilterField>

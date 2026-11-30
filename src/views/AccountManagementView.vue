@@ -13,6 +13,7 @@ import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import PaginationBar from '../components/common/PaginationBar.vue'
 import { useAutoFilter } from '../composables/useAutoFilter'
+import { buildSelectFilterTag } from '../utils/filterSummary'
 import { identityStatusLabel, identityStatusOptions, identityStatusClass } from '../data/identity'
 import { sameId } from '../services/mappers'
 
@@ -89,6 +90,16 @@ const loadPage = async () => {
 
 const applyFilters = () => loadUsers(1)
 const { flush: applyFiltersNow } = useAutoFilter(applyFilters, { immediate: [statusInput], debounced: [queryInput] })
+const statusFilterOptions = [{ value: 'all', label: '全部状态' }, ...identityStatusOptions]
+const activeFilterTags = computed(() => [
+  buildSelectFilterTag({
+    key: 'status',
+    prefix: '状态',
+    value: statusInput.value,
+    options: statusFilterOptions,
+    onRemove: () => { statusInput.value = 'all' }
+  })
+].filter(Boolean))
 const resetFilters = () => {
   queryInput.value = ''
   statusInput.value = 'all'
@@ -225,12 +236,18 @@ onMounted(loadPage)
   <PageHead title="账号管理" />
 
   <section class="identity-page">
-    <FilterBar @submit="applyFiltersNow" @reset="resetFilters">
+    <FilterBar
+      sheet-title="筛选账号"
+      :active-filters="activeFilterTags"
+      :result-count="state.identityUserPage.total || 0"
+      @submit="applyFiltersNow"
+      @reset="resetFilters"
+    >
       <FilterField label="关键词" kind="search">
         <input v-model="queryInput" placeholder="姓名、手机号或账号" />
       </FilterField>
       <FilterField label="状态">
-        <AdaptiveSelect v-model="statusInput" :options="[{ value: 'all', label: '全部状态' }, ...identityStatusOptions]" />
+        <AdaptiveSelect v-model="statusInput" :options="statusFilterOptions" />
       </FilterField>
     </FilterBar>
 

@@ -16,6 +16,7 @@ import AppDateRangePicker from '../components/common/AppDateRangePicker.vue'
 import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import { useAutoFilter } from '../composables/useAutoFilter'
+import { buildDateRangeFilterTag, buildSelectFilterTag } from '../utils/filterSummary'
 import ProtectedMedia from '../components/common/ProtectedMedia.vue'
 import FileDropPasteZone from '../components/common/FileDropPasteZone.vue'
 import { sameId } from '../services/mappers'
@@ -142,6 +143,47 @@ const { flush: applyFiltersNow } = useAutoFilter(() => loadDirectory(1), {
   immediate: [taskTypeInput, ownerInput, lessonInput, statusInput, dueFromInput, dueToInput],
   debounced: [queryInput]
 })
+const activeFilterTags = computed(() => [
+  buildSelectFilterTag({
+    key: 'taskType',
+    prefix: '类型',
+    value: taskTypeInput.value,
+    options: taskTypeOptions,
+    onRemove: () => { taskTypeInput.value = 'all' }
+  }),
+  buildSelectFilterTag({
+    key: 'owner',
+    prefix: '负责人',
+    value: ownerInput.value,
+    options: ownerOptions.value,
+    onRemove: () => { ownerInput.value = 'all' }
+  }),
+  buildSelectFilterTag({
+    key: 'lesson',
+    prefix: '课次',
+    value: lessonInput.value,
+    options: lessonFilterOptions.value,
+    onRemove: () => { lessonInput.value = 'all' }
+  }),
+  buildSelectFilterTag({
+    key: 'status',
+    prefix: '状态',
+    value: statusInput.value,
+    options: taskStatusOptions,
+    onRemove: () => { statusInput.value = 'all' }
+  }),
+  buildDateRangeFilterTag({
+    key: 'due',
+    prefix: '截止',
+    start: dueFromInput.value,
+    end: dueToInput.value,
+    onRemove: () => {
+      dueFromInput.value = ''
+      dueToInput.value = ''
+    }
+  })
+].filter(Boolean))
+
 const resetFilters = () => {
   queryInput.value = ''
   taskTypeInput.value = 'all'
@@ -360,7 +402,13 @@ useBackLayer(drawerOpen, returnToList)
   </PageHead>
 
   <section class="directory-page" :class="{ 'mobile-detail-open': isMobileFlow && mobileShowingDetail }">
-    <FilterBar @submit="applyFiltersNow" @reset="resetFilters">
+    <FilterBar
+      sheet-title="筛选课外任务"
+      :active-filters="activeFilterTags"
+      :result-count="pageState.total"
+      @submit="applyFiltersNow"
+      @reset="resetFilters"
+    >
       <FilterField label="关键词" kind="search"><input v-model="queryInput" placeholder="任务标题、内容" /></FilterField>
       <FilterField label="任务类型"><AdaptiveSelect v-model="taskTypeInput" :options="taskTypeOptions" /></FilterField>
       <FilterField label="负责人"><AdaptiveSelect v-model="ownerInput" :options="ownerOptions" /></FilterField>

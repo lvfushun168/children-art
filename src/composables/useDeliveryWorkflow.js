@@ -5089,29 +5089,40 @@ export function useDeliveryWorkflow() {
     courses: api.master.courses
   }[entity] || null)
 
-  const loadMasterData = async (entity, { archiveState = masterArchiveState[entity] || 'ACTIVE', force = true } = {}) => {
+  const loadMasterData = async (entity, { archiveState = masterArchiveState[entity] || 'ACTIVE', force = true, allPages = false } = {}) => {
     const collection = masterCollectionFor(entity)
     const mapper = masterMapperFor(entity)
     const loader = masterApiFor(entity)
     if (!collection || !mapper || !loader || !isLoggedIn.value) return null
-    if (!force && pageLoaded[`master:${entity}:${archiveState}`]) return pageMeta[entity]
+    const masterPageKey = `master:${entity}:${archiveState}`
+    const allPagesKey = `${masterPageKey}:all`
+    const shouldLoadAllPages = allPages || Boolean(pageLoaded[allPagesKey])
+    if (!force && pageLoaded[shouldLoadAllPages ? allPagesKey : masterPageKey]) return pageMeta[entity]
     const scopeGeneration = campusScopeGeneration
-    const pageKey = `master:${entity}`
-    pageLoading[pageKey] = true
-    pageErrors[pageKey] = ''
+    const loadingKey = `master:${entity}`
+    pageLoading[loadingKey] = true
+    pageErrors[loadingKey] = ''
     try {
-      const result = mapPage(await loader({ page: 1, pageSize: 50, archiveState }), mapper)
+      const loaded = shouldLoadAllPages
+        ? await loadAllPageItems(loader, mapper, { archiveState }, 200)
+        : mapPage(await loader({ page: 1, pageSize: 50, archiveState }), mapper)
+      const result = {
+        items: loaded.items,
+        page: Number(loaded.page || 1),
+        pageSize: Number(loaded.pageSize || (shouldLoadAllPages ? 200 : 50)),
+        total: Number(loaded.total || loaded.items.length)
+      }
       if (scopeGeneration !== campusScopeGeneration) return null
       replaceReactive(collection, result.items)
       masterArchiveState[entity] = archiveState
       updateListPageMeta(entity, result)
-      pageLoaded[`master:${entity}:${archiveState}`] = true
+      pageLoaded[shouldLoadAllPages ? allPagesKey : masterPageKey] = true
       return result
     } catch (error) {
-      if (scopeGeneration === campusScopeGeneration) pageErrors[pageKey] = remoteErrorMessage(error, '基础数据加载失败')
+      if (scopeGeneration === campusScopeGeneration) pageErrors[loadingKey] = remoteErrorMessage(error, '基础数据加载失败')
       throw error
     } finally {
-      if (scopeGeneration === campusScopeGeneration) pageLoading[pageKey] = false
+      if (scopeGeneration === campusScopeGeneration) pageLoading[loadingKey] = false
     }
   }
 

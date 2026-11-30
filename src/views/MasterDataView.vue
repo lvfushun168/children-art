@@ -63,6 +63,7 @@ const wecomGroupQuery = ref('')
 const selectedWecomGroupId = ref(null)
 const generationClass = ref(null)
 const showGenerationDialog = ref(false)
+const classStudentSearch = ref('')
 
 const studentProfileSections = [
   {
@@ -262,6 +263,22 @@ const classRosterRequired = computed(() => props.entity === 'classes'
   && draft.value.status === '开班中'
   && !isTemporaryClassDraft())
 const classRosterMissing = computed(() => classRosterRequired.value && !(draft.value.studentIds || []).length)
+const selectedClassStudentCount = computed(() => (draft.value.studentIds || []).length)
+const classStudentCount = computed(() => activeItems(props.state.students || []).length)
+const visibleClassStudents = computed(() => {
+  const keyword = classStudentSearch.value.trim().toLocaleLowerCase()
+  const selectedIds = draft.value.studentIds || []
+  const isSelected = (student) => selectedIds.some((id) => sameId(id, student.id))
+  const matches = (student) => {
+    if (!keyword) return true
+    return [student.name, student.nickname, student.phone, student.parent, student.studentNo, student.studentNumber]
+      .filter(Boolean)
+      .some((value) => String(value).toLocaleLowerCase().includes(keyword))
+  }
+  return activeItems(props.state.students || [])
+    .filter(matches)
+    .sort((left, right) => Number(isSelected(right)) - Number(isSelected(left)))
+})
 const blankCommunicationDraft = () => ({
   studentId: selected.value?.id || null,
   contactPerson: selected.value?.parent || '',
@@ -389,6 +406,7 @@ const clearSelection = () => {
   resetCommunicationDraft()
   studentWecomGroup.value = null
   wecomGroupDialogOpen.value = false
+  classStudentSearch.value = ''
 }
 
 const ensureDetailLookups = async () => {
@@ -399,7 +417,11 @@ const ensureDetailLookups = async () => {
       : props.entity === 'externalLinks'
         ? ['courses']
         : []
-  await Promise.all(entities.map((entity) => props.state.loadMasterData?.(entity, { archiveState: 'ACTIVE', force: false })))
+  await Promise.all(entities.map((entity) => props.state.loadMasterData?.(entity, {
+    archiveState: 'ACTIVE',
+    force: false,
+    allPages: props.entity === 'classes' && entity === 'students'
+  })))
 }
 
 const hydrateStudentProfile = async (record) => {
@@ -428,6 +450,7 @@ const loadRecordDetail = async (record, { skipGuard = false, preferredMode = nul
   detailRecord.value = null
   detailError.value = ''
   mode.value = preferredMode || (canEditMasterData.value && !record.archived ? 'edit' : 'detail')
+  classStudentSearch.value = ''
   studentDetailTab.value = 'profile'
   detailLoading.value = true
   setDraft(record)
@@ -551,6 +574,7 @@ const startNew = async () => {
   detailRecord.value = null
   detailError.value = ''
   studentWecomGroup.value = null
+  classStudentSearch.value = ''
   studentDetailTab.value = 'profile'
   detailLoading.value = true
   setDraft(blankDraft())
@@ -1127,11 +1151,21 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
           <small>历史“上课时间”暂时无法识别，请重新配置固定时段后再生成课次。</small>
         </div>
         <div class="member-picker" :class="{ 'member-picker-invalid': classRosterMissing }">
-          <strong>学生名单<span v-if="classRosterRequired" class="required-mark">（至少选择 1 名）</span></strong>
-          <label v-for="student in activeItems(state.students)" :key="student.id" class="inline-check">
-            <input type="checkbox" :checked="draft.studentIds?.some((id) => sameId(id, student.id))" :disabled="formReadonly" @change="toggleStudentInClass(student.id)" />
-            <span>{{ student.name }} · {{ student.status }} · {{ className(student.classId) }}</span>
+          <div class="member-picker-head">
+            <strong>学生名单<span v-if="classRosterRequired" class="required-mark">（至少选择 1 名）</span></strong>
+            <small class="member-picker-count">已选 {{ selectedClassStudentCount }} 人 / 共 {{ classStudentCount }} 人</small>
+          </div>
+          <label class="member-picker-search">
+            <span class="visually-hidden">搜索学生</span>
+            <input v-model="classStudentSearch" type="search" placeholder="搜索姓名、昵称、家长电话或学号" :disabled="detailLoading || saving" />
           </label>
+          <div class="member-picker-list" role="group" aria-label="学生名单">
+            <label v-for="student in visibleClassStudents" :key="student.id" class="inline-check member-picker-option">
+              <input type="checkbox" :checked="draft.studentIds?.some((id) => sameId(id, student.id))" :disabled="formReadonly" @change="toggleStudentInClass(student.id)" />
+              <span>{{ student.name }} · {{ student.status }} · {{ className(student.classId) }}</span>
+            </label>
+            <small v-if="!visibleClassStudents.length" class="field-hint">没有找到匹配的学生。</small>
+          </div>
           <small v-if="classRosterMissing" class="field-hint field-hint-error">开班中的普通班级至少需要选择一名学生。</small>
         </div>
       </template>

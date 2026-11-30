@@ -4,7 +4,8 @@ const lessonStatusLabel = {
   PENDING: '待处理',
   PROCESSING: '处理中',
   EXCEPTION: '异常',
-  COMPLETED: '已完成'
+  COMPLETED: '已完成',
+  CANCELED: '无人到课'
 }
 
 const draftPendingStatuses = new Set(['DIRTY', 'SAVING', 'CONFIRMING'])
@@ -59,6 +60,9 @@ export const lessonArchiveGuard = (status) => {
   if (normalizedStatus === 'COMPLETED') {
     return { status: normalizedStatus, action: 'BLOCK', message: '课次已完成，无需重复归档' }
   }
+  if (normalizedStatus === 'CANCELED') {
+    return { status: normalizedStatus, action: 'BLOCK', message: '课次已按无人到课归档，无需重复操作' }
+  }
   return {
     status: normalizedStatus,
     action: 'BLOCK',
@@ -66,7 +70,43 @@ export const lessonArchiveGuard = (status) => {
   }
 }
 
+/** 判断课次是否处于常规已完成状态 */
 export const isLessonArchiveComplete = (status) => toApiLessonStatus(status) === 'COMPLETED'
+
+/** 判断课次是否处于“无人到课”终态 */
+export const isLessonNoAttendanceClosed = (status) => toApiLessonStatus(status) === 'CANCELED'
+
+/** 判断课次是否已结束（常规完成或无人到课） */
+export const isLessonClosed = (status) => ['COMPLETED', 'CANCELED'].includes(toApiLessonStatus(status))
+
+/** 判断点名名单是否已全部标记且无一人到课 */
+export const isAllStudentsAbsent = (rows = []) => {
+  if (!Array.isArray(rows) || !rows.length) return false
+  return rows.every((row) => row?.attendance && row.attendance !== '未标记' && row.attendance !== '到课')
+}
+
+/** 汇总督导课次指标，计算完成率时将“无人到课”课次从应交付分母中剔除 */
+export const summarizeSupervisionStats = (lessons = []) => {
+  const list = Array.isArray(lessons) ? lessons : []
+  const noAttendance = list.filter((lesson) => lesson?.status === '无人到课').length
+  const deliverable = list.filter((lesson) => lesson?.status !== '无人到课')
+  const completed = deliverable.filter((lesson) => lesson?.status === '已完成')
+  const scores = completed
+    .map((lesson) => lesson?.review?.score)
+    .filter((score) => score !== null && score !== undefined && Number.isFinite(Number(score)))
+    .map(Number)
+  return {
+    total: list.length,
+    deliverableTotal: deliverable.length,
+    noAttendance,
+    completed: completed.length,
+    working: deliverable.filter((lesson) => ['待处理', '处理中'].includes(lesson?.status)).length,
+    exception: deliverable.filter((lesson) => lesson?.status === '异常').length,
+    pendingReview: completed.filter((lesson) => lesson?.review?.status !== '已评分').length,
+    averageScore: scores.length ? Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10 : null,
+    completionRate: deliverable.length ? Math.round((completed.length / deliverable.length) * 100) : 0
+  }
+}
 
 /**
  * 为已完成课次恢复家长发送记录展示状态。

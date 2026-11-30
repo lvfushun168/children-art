@@ -3,11 +3,16 @@ import test from 'node:test'
 
 import {
   finishArchiveAndExit,
+  isAllStudentsAbsent,
   isLessonArchiveComplete,
+  isLessonClosed,
+  isLessonNoAttendanceClosed,
   lessonArchiveGuard,
   parentTouchHistoryFor,
-  studentDeliveryReadiness
+  studentDeliveryReadiness,
+  summarizeSupervisionStats
 } from '../src/services/lessonWorkflow.js'
+import { mapLesson, mapWheat, toApiLessonStatus } from '../src/services/mappers.js'
 
 test('allows archive preparation only for processing lessons', () => {
   assert.deepEqual(lessonArchiveGuard('PROCESSING'), {
@@ -158,4 +163,61 @@ test('keeps the legacy notification-task status when the checklist is incomplete
   })
 
   assert.strictEqual(result, fallback)
+})
+
+test('maps canceled no-attendance lessons and exempted wheat traces', () => {
+  const mappedLesson = mapLesson({
+    id: '301',
+    status: 'CANCELED',
+    canceledAt: '2026-11-30T10:00:00Z',
+    cancelReason: '全员请假顺延'
+  })
+  assert.equal(mappedLesson.status, '无人到课')
+  assert.equal(mappedLesson.archived, true)
+  assert.equal(mappedLesson.archiveStatus, 'FORMAL')
+  assert.equal(mappedLesson.cancelReason, '全员请假顺延')
+  assert.equal(toApiLessonStatus('无人到课'), 'CANCELED')
+
+  const mappedWheat = mapWheat({ id: '99', lessonId: '301', status: 'NOT_REQUIRED' })
+  assert.equal(mappedWheat.status, '免确认')
+})
+
+test('detects all-absent attendance and no-attendance closure guards', () => {
+  assert.equal(isAllStudentsAbsent([]), false)
+  assert.equal(isAllStudentsAbsent([{ attendance: '请假' }, { attendance: '未标记' }]), false)
+  assert.equal(isAllStudentsAbsent([{ attendance: '到课' }, { attendance: '请假' }]), false)
+  assert.equal(isAllStudentsAbsent([{ attendance: '请假' }, { attendance: '旷课' }]), true)
+
+  assert.equal(isLessonNoAttendanceClosed('CANCELED'), true)
+  assert.equal(isLessonNoAttendanceClosed('无人到课'), true)
+  assert.equal(isLessonClosed('CANCELED'), true)
+  assert.equal(isLessonClosed('已完成'), true)
+  assert.equal(isLessonArchiveComplete('CANCELED'), false)
+
+  assert.deepEqual(lessonArchiveGuard('无人到课'), {
+    status: 'CANCELED',
+    action: 'BLOCK',
+    message: '课次已按无人到课归档，无需重复操作'
+  })
+})
+
+test('excludes no-attendance lessons from completion rate denominator in supervision stats', () => {
+  const stats = summarizeSupervisionStats([
+    { status: '已完成', review: { status: '已评分', score: 9 } },
+    { status: '处理中', review: null },
+    { status: '无人到课', review: null }
+  ])
+  assert.equal(stats.total, 3)
+  assert.equal(stats.deliverableTotal, 2)
+  assert.equal(stats.noAttendance, 1)
+  assert.equal(stats.completed, 1)
+  assert.equal(stats.working, 1)
+  assert.equal(stats.pendingReview, 0)
+  assert.equal(stats.completionRate, 50)
+  assert.equal(stats.averageScore, 9)
+
+  const allCanceledStats = summarizeSupervisionStats([{ status: '无人到课', review: null }])
+  assert.equal(allCanceledStats.deliverableTotal, 0)
+  assert.equal(allCanceledStats.noAttendance, 1)
+  assert.equal(allCanceledStats.completionRate, 0)
 })

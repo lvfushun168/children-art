@@ -3889,6 +3889,16 @@ h2 {
   color: var(--color-step-done-text);
 }
 
+/* 无人到课自动免除步骤的视觉降噪样式 */
+.stepper button.muted:not(.active) {
+  opacity: 0.78;
+}
+
+.stepper button.muted:not(.active) b {
+  background: var(--color-status-muted-bg);
+  color: var(--color-status-muted-text);
+}
+
 .step-panel {
   min-height: 560px;
   /* 用 backwards 而非 both：动画结束后不保留 transform，否则会成为 fixed 抽屉的包含块并限制其层级。 */
@@ -3971,6 +3981,40 @@ h2 {
   border-radius: 9px;
   background: var(--color-status-warning-bg);
   color: var(--color-status-warning-text);
+}
+
+/* 全员请假/旷课（无人到课）提示卡与已收口状态卡 */
+.no-attendance-banner,
+.no-attendance-closed-card {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 14px;
+  border-radius: 9px;
+  border: 1px solid var(--color-border-soft);
+  background: var(--color-surface-muted);
+}
+
+.no-attendance-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.no-attendance-copy span,
+.no-attendance-copy small {
+  color: var(--color-muted);
+}
+
+.no-attendance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.no-attendance-actions input {
+  flex: 1 1 240px;
+  min-width: 180px;
 }
 
 .lesson-source-meta {

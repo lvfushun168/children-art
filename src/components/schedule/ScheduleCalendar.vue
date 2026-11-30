@@ -43,7 +43,8 @@ const sourceLabels = {
 const statusClass = (value) => ({
   已完成: 'is-done',
   处理中: 'is-processing',
-  异常: 'is-warning'
+  异常: 'is-warning',
+  无人到课: 'is-muted'
 }[value] || 'is-pending')
 
 const parseDateLabel = (value, withWeekday = true) => {

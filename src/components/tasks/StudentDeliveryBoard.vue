@@ -819,7 +819,21 @@ onMounted(() => {
               </td>
             </tr>
             <tr v-if="!state.attendingRows.length">
-              <td colspan="7" class="student-delivery-empty-state"><EmptyState icon="student" title="还没有到课学生" description="请先在“课次与出勤”中确认出勤。" compact /></td>
+              <td colspan="7" class="student-delivery-empty-state">
+                <EmptyState
+                  icon="student"
+                  :title="state.allStudentsAbsent || state.activeTask?.status === '无人到课' ? '全员请假/旷课' : '还没有到课学生'"
+                  :description="state.allStudentsAbsent || state.activeTask?.status === '无人到课' ? '无需填写作品与课评，可直接归档。' : '请先在“课次与出勤”中确认出勤。'"
+                  compact
+                >
+                  <button
+                    v-if="state.allStudentsAbsent && state.activeTask?.status !== '无人到课'"
+                    type="button"
+                    class="primary"
+                    @click="state.goToStep ? state.goToStep(4) : (state.currentStep = 4)"
+                  >去归档</button>
+                </EmptyState>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -838,10 +852,24 @@ onMounted(() => {
             </span>
             <span class="mobile-student-status"><AppStatusTag :status="statusFor(row)" :tone="statusClassFor(row) === 'done' ? 'success' : 'pending'" /><b>›</b></span>
           </button>
-          <div v-if="!state.attendingRows.length" class="student-delivery-empty-state"><EmptyState icon="student" title="还没有到课学生" description="请先在“课次与出勤”中确认出勤。" compact /></div>
+          <div v-if="!state.attendingRows.length" class="student-delivery-empty-state">
+            <EmptyState
+              icon="student"
+              :title="state.allStudentsAbsent || state.activeTask?.status === '无人到课' ? '全员请假/旷课' : '还没有到课学生'"
+              :description="state.allStudentsAbsent || state.activeTask?.status === '无人到课' ? '无需填写作品与课评，可直接归档。' : '请先在“课次与出勤”中确认出勤。'"
+              compact
+            >
+              <button
+                v-if="state.allStudentsAbsent && state.activeTask?.status !== '无人到课'"
+                type="button"
+                class="primary"
+                @click="state.goToStep ? state.goToStep(4) : (state.currentStep = 4)"
+              >去归档</button>
+            </EmptyState>
+          </div>
         </div>
 
-        <button type="button" class="mobile-text-entry mobile-total-feedback-entry" @click="openTotalFeedback">
+        <button v-if="!state.allStudentsAbsent && state.activeTask?.status !== '无人到课'" type="button" class="mobile-text-entry mobile-total-feedback-entry" @click="openTotalFeedback">
           <span class="mobile-text-entry-copy">
             <strong>总课评<RequiredMark /></strong>
             <small :class="{ 'mobile-text-entry-empty': !state.totalFeedback.content?.trim() }">{{ previewText(state.totalFeedback.content, '点击填写本节课面向所有家长的总课评') }}</small>

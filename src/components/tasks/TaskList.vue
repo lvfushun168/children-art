@@ -208,7 +208,7 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
         </small>
         <i class="mini-progress"><b :style="{ width: `${progressForTask(task)}%` }"></b></i>
       </span>
-      <AppStatusTag :status="`${task.status} · ${progressForTask(task)}%`" />
+      <AppStatusTag :status="task.status === '无人到课' ? '无人到课' : `${task.status} · ${progressForTask(task)}%`" />
     </button>
 
     <DirectoryDrawer

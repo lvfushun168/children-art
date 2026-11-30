@@ -214,7 +214,7 @@ const saveLesson = async (payload) => {
 
 const deleteLesson = async () => {
   const lesson = selectedLesson.value
-  if (!lesson || !canEditLessons.value || ['已完成', 'COMPLETED'].includes(lesson.status)) return
+  if (!lesson || !canEditLessons.value || ['已完成', '无人到课', 'COMPLETED', 'CANCELED'].includes(lesson.status)) return
   const confirmed = await confirmAction({ title: '删除课次', message: '删除后该课次及出勤记录将永久移除，确定删除吗？', confirmText: '确认删除', tone: 'danger' })
   if (!confirmed || typeof props.state.deleteLesson !== 'function') return
   const deleted = await props.state.deleteLesson(lesson.id, lesson.version)

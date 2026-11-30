@@ -196,7 +196,8 @@ export const api = {
     transition: (lessonId, body) => request(`/lessons/${id(lessonId)}/status-transitions`, { method: 'POST', body }),
     completion: (lessonId) => request(`/lessons/${id(lessonId)}/completion-check`),
     workspace: (lessonId, options = {}) => request(`/lessons/${id(lessonId)}/workspace`, options),
-    archiveCommit: (lessonId, body, key) => request(`/lessons/${id(lessonId)}/archive/commit`, { method: 'POST', body, idempotencyKey: key })
+    archiveCommit: (lessonId, body, key) => request(`/lessons/${id(lessonId)}/archive/commit`, { method: 'POST', body, idempotencyKey: key }),
+    closeNoAttendance: (lessonId, body, key) => request(`/lessons/${id(lessonId)}/archive/no-attendance`, { method: 'POST', body, idempotencyKey: key })
   },
   assets: {
     list: (lessonId) => request(`/lessons/${id(lessonId)}/assets`),

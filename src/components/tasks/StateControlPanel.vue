@@ -45,7 +45,7 @@ const changeLesson = (action) => {
         <button v-if="state.activeTask.status === '待处理'" class="primary" @click="changeLesson('start')"><AppIcon name="play" :size="15" />开始处理</button>
         <button v-if="['待处理', '处理中'].includes(state.activeTask.status)" class="ghost" @click="changeLesson('exception')"><AppIcon name="warning" :size="15" />标记异常</button>
         <button v-if="state.activeTask.status === '异常'" class="primary" @click="changeLesson('recover')"><AppIcon name="retry" :size="15" />恢复处理</button>
-        <button v-if="state.activeTask.status === '已完成' && state.isAdmin" class="secondary" @click="changeLesson('reopen')"><AppIcon name="retry" :size="15" />管理员重开</button>
+        <button v-if="['已完成', '无人到课'].includes(state.activeTask.status) && state.isAdmin" class="secondary" @click="changeLesson('reopen')"><AppIcon name="retry" :size="15" />管理员重开</button>
       </div>
       <small v-if="state.activeTask.exceptionReason">最近异常：{{ state.activeTask.exceptionType }} · {{ state.activeTask.exceptionReason }}</small>
     </article>

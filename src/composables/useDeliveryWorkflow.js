@@ -69,7 +69,9 @@ import {
   toApiLessonType,
 } from '../services/mappers'
 import {
+  isAllStudentsAbsent,
   isLessonArchiveComplete,
+  isLessonClosed,
   lessonArchiveGuard,
   parentTouchHistoryFor,
   studentDeliveryReadiness
@@ -1246,7 +1248,9 @@ export function useDeliveryWorkflow() {
           || dashboard?.deliverySummary?.feedbackConfirmed),
         reviewStatus: lesson.status === '已完成'
           ? (review?.status || currentReview?.status || dashboard?.reviewStatus || '待评分')
-          : (dashboard?.status || '未完成')
+          : lesson.status === '无人到课'
+            ? '免评分'
+            : (dashboard?.status || '未完成')
       }
     })
   })
@@ -1462,15 +1466,24 @@ export function useDeliveryWorkflow() {
     visibleMaterials: materials.value.filter((item) => item.visible).length
   }))
 
-  const steps = computed(() => [
-    { title: '课堂素材', done: counts.value.classroomMaterialsDone, total: 1 },
-    { title: '课次与出勤', done: counts.value.attendanceConfirmed ? 1 : 0, total: 1 },
-    { title: '学生作品与课评', done: counts.value.studentDeliveryCompleted, total: counts.value.attend },
-    { title: '课后任务与家长页面', done: counts.value.homeworkReady, total: 1 },
-    { title: '提交归档', done: counts.value.archived, total: counts.value.attend }
-  ])
+  /** 判断当前课次是否全员点名完成且无人到课 */
+  const allStudentsAbsent = computed(() => isAllStudentsAbsent(sessionStudents.value))
+
+  const steps = computed(() => {
+    const noAttendanceSkip = activeTask.value?.status === '无人到课' || allStudentsAbsent.value
+    const closedNoAttendance = activeTask.value?.status === '无人到课'
+    return [
+      { title: '课堂素材', done: noAttendanceSkip ? 1 : counts.value.classroomMaterialsDone, total: 1, skipped: noAttendanceSkip },
+      { title: '课次与出勤', done: counts.value.attendanceConfirmed ? 1 : 0, total: 1, skipped: false },
+      { title: '学生作品与课评', done: noAttendanceSkip ? 1 : counts.value.studentDeliveryCompleted, total: noAttendanceSkip ? 1 : counts.value.attend, skipped: noAttendanceSkip },
+      { title: '课后任务与家长页面', done: noAttendanceSkip ? 1 : counts.value.homeworkReady, total: 1, skipped: noAttendanceSkip },
+      { title: '提交归档', done: closedNoAttendance ? 1 : counts.value.archived, total: closedNoAttendance ? 1 : (noAttendanceSkip ? 1 : counts.value.attend), skipped: false }
+    ]
+  })
 
   const taskProgress = computed(() => {
+    if (['已完成', '无人到课'].includes(activeTask.value?.status)) return 100
+    if (allStudentsAbsent.value) return 80
     const total = counts.value.attend * 5 || 1
     const done =
       (counts.value.attendanceConfirmed ? counts.value.attend : 0) +
@@ -1482,10 +1495,11 @@ export function useDeliveryWorkflow() {
   })
 
   const progressForTask = (task) => {
+    if (['已完成', '无人到课'].includes(task.status)) return 100
     const workspace = ensureLessonWorkspace(task)
     const attendanceConfirmed = workspace.studentDeliveries.length > 0 && workspace.studentDeliveries.every(isAttendanceMarked)
+    if (isAllStudentsAbsent(workspace.studentDeliveries)) return 80
     const rows = workspace.studentDeliveries.filter((row) => row.attendance === '到课')
-    if (task.status === '已完成') return 100
     if (!rows.length) return 0
     const completed =
       (attendanceConfirmed ? rows.length : 0) +
@@ -1501,8 +1515,10 @@ export function useDeliveryWorkflow() {
 
   const currentWarnings = computed(() => {
     const warnings = []
+    if (activeTask.value?.status === '无人到课') return warnings
     if (!sessionStudents.value.length) warnings.push('当前班级没有学生名单')
     else if (sessionStudents.value.some((row) => !isAttendanceMarked(row))) warnings.push('仍有学生未确认出勤')
+    if (allStudentsAbsent.value) return warnings
     if (!materials.value.length && !materialsConfirmedEmpty.value) warnings.push('课堂资料待上传或确认无资料')
     if (homeworkIsAssigned(homework.value) && !homeworkPlainText(homework.value)) warnings.push('课后任务内容为空')
     if (attendingRows.value.length && !totalFeedbackReady()) {
@@ -1516,7 +1532,7 @@ export function useDeliveryWorkflow() {
     return warnings
   })
 
-  const archiveDoneStatuses = ['已同步', '已上传', '已归档', '已生成', '已确认', '已跳过', '待老师确认发送', '已发送', '人工发送', '发送失败']
+  const archiveDoneStatuses = ['已同步', '已上传', '已归档', '已生成', '已确认', '免确认', '已免除', '已跳过', '待老师确认发送', '已发送', '人工发送', '发送失败']
   const archiveRecordedStatuses = [...archiveDoneStatuses, '待绑定家长群']
   const archiveWorkingStatuses = ['上传中', '生成中', '创建中']
   const isArchiveDone = (item) => archiveDoneStatuses.includes(item.status)
@@ -1553,56 +1569,99 @@ export function useDeliveryWorkflow() {
   const teacherEffectPathPreview = computed(() =>
     activeWorkspace.value.teacherEffect?.outputFileId ? '已生成' : '待生成'
   )
-  const archiveChecklistItems = computed(() => [
-    {
-      key: 'parentTouch',
-      title: activeTask.value?.status === '已完成' ? '家长发送记录' : '逐学生发给家长',
-      meta: !sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
-        ? '进入第五步后读取发送清单'
-        : `已确认 ${parentSendChecklist.value.students.filter((student) => student.checked).length}/${attendingRows.value.length} 位到课学生`,
-      action: '逐人发送并勾选',
-      required: true,
-      item: activeTask.value?.status === '已完成' ? parentTouchHistoryFor({
-        fallbackItem: archiveChecklist.value.parentTouch,
-        lessonId: activeTask.value.id,
-        checklistLessonId: parentSendChecklist.value.lessonId,
-        checklistStudents: parentSendChecklist.value.students,
-        attendingStudentIds: attendingRows.value.map((row) => row.studentId)
-      }) : {
-        ...archiveChecklist.value.parentTouch,
-        status: sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
-          && attendingRows.value.length > 0
-          && attendingRows.value.every((row) => parentSendCheckFor(row)?.checked)
-          ? '已发送' : '待发送',
-        dispatchStatus: ''
-      }
-    },
-    {
-      key: 'studentCloudArchive',
-      title: '学生作品与照片百度归档',
-      meta: studentArchivePathPreview.value,
-      action: '上传到网盘',
-      required: false,
-      item: archiveChecklist.value.studentCloudArchive
-    },
-    {
-      key: 'teacherEffectArchive',
-      title: '老师课效长图归档',
-      meta: archiveChecklist.value.teacherEffectArchive.title || teacherEffectPathPreview.value,
-      action: '配置并生成',
-      required: false,
-      item: archiveChecklist.value.teacherEffectArchive
-    },
-    {
-      key: 'wheatTrace',
-      title: '小麦消课确认',
-      // 状态标签和下方的勾选框已经说明了要做什么、做没做，不再重复提示文案
-      meta: '',
-      action: '确认已完成',
-      required: true,
-      item: archiveChecklist.value.wheatTrace
+  const archiveChecklistItems = computed(() => {
+    if (activeTask.value?.status === '无人到课' || allStudentsAbsent.value) {
+      // 无人到课时状态标签已明确提示“已免除/免确认”，不重复附加说明文案
+      return [
+        {
+          key: 'parentTouch',
+          title: '家长发送与课堂交付',
+          meta: '',
+          action: '免处理',
+          required: false,
+          item: { status: '已免除', detail: '' }
+        },
+        {
+          key: 'studentCloudArchive',
+          title: '学生作品与照片百度归档',
+          meta: '',
+          action: '免处理',
+          required: false,
+          item: { status: '已免除', detail: '' }
+        },
+        {
+          key: 'teacherEffectArchive',
+          title: '老师课效长图归档',
+          meta: '',
+          action: '免处理',
+          required: false,
+          item: { status: '已免除', detail: '' }
+        },
+        {
+          key: 'wheatTrace',
+          title: '小麦消课确认',
+          meta: '',
+          action: '免确认',
+          required: false,
+          item: {
+            ...archiveChecklist.value.wheatTrace,
+            status: archiveChecklist.value.wheatTrace?.status === '已确认' ? '已确认' : '免确认',
+            detail: ''
+          }
+        }
+      ]
     }
-  ])
+    return [
+      {
+        key: 'parentTouch',
+        title: activeTask.value?.status === '已完成' ? '家长发送记录' : '逐学生发给家长',
+        meta: !sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
+          ? '进入第五步后读取发送清单'
+          : `已确认 ${parentSendChecklist.value.students.filter((student) => student.checked).length}/${attendingRows.value.length} 位到课学生`,
+        action: '逐人发送并勾选',
+        required: true,
+        item: activeTask.value?.status === '已完成' ? parentTouchHistoryFor({
+          fallbackItem: archiveChecklist.value.parentTouch,
+          lessonId: activeTask.value.id,
+          checklistLessonId: parentSendChecklist.value.lessonId,
+          checklistStudents: parentSendChecklist.value.students,
+          attendingStudentIds: attendingRows.value.map((row) => row.studentId)
+        }) : {
+          ...archiveChecklist.value.parentTouch,
+          status: sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
+            && attendingRows.value.length > 0
+            && attendingRows.value.every((row) => parentSendCheckFor(row)?.checked)
+            ? '已发送' : '待发送',
+          dispatchStatus: ''
+        }
+      },
+      {
+        key: 'studentCloudArchive',
+        title: '学生作品与照片百度归档',
+        meta: studentArchivePathPreview.value,
+        action: '上传到网盘',
+        required: false,
+        item: archiveChecklist.value.studentCloudArchive
+      },
+      {
+        key: 'teacherEffectArchive',
+        title: '老师课效长图归档',
+        meta: archiveChecklist.value.teacherEffectArchive.title || teacherEffectPathPreview.value,
+        action: '配置并生成',
+        required: false,
+        item: archiveChecklist.value.teacherEffectArchive
+      },
+      {
+        key: 'wheatTrace',
+        title: '小麦消课确认',
+        // 状态标签和下方的勾选框已经说明了要做什么、做没做，不再重复提示文案
+        meta: '',
+        action: '确认已完成',
+        required: true,
+        item: archiveChecklist.value.wheatTrace
+      }
+    ]
+  })
   const archiveChecklistProgress = computed(() => {
     const total = archiveChecklistItems.value.filter((item) => item.required).length || 1
     const done = archiveChecklistItems.value.filter((item) => item.required && isArchiveRecorded(item.item)).length
@@ -1742,7 +1801,7 @@ export function useDeliveryWorkflow() {
       start: { from: ['待处理'], to: '处理中' },
       exception: { from: ['待处理', '处理中'], to: '异常' },
       recover: { from: ['异常'], to: '处理中' },
-      reopen: { from: ['已完成'], to: '处理中', admin: true }
+      reopen: { from: ['已完成', '无人到课'], to: '处理中', admin: true }
     }
     const rule = rules[action]
     if (!rule || !rule.from.includes(before)) {
@@ -4255,7 +4314,7 @@ export function useDeliveryWorkflow() {
     // 首次加载时补一次普通自动保存，让“未布置”也能明确落库，避免必须手动切换开关才能触发保存。
     if (!preserveLocalShareDraft
       && homeworkRecordMissing
-      && toApiLessonStatus(lesson.status) !== 'COMPLETED'
+      && !isLessonClosed(lesson.status)
       && sameId(activeTask.value?.id, lesson.id)) {
       markShareDraftDirty(lesson.id)
     }
@@ -4292,7 +4351,7 @@ export function useDeliveryWorkflow() {
       teacherEffectArchive: { ...workspace.archiveChecklist.teacherEffectArchive, status: statusForArchiveItem(teacherEffect.status), title: teacherEffect.title || '', imageCount: teacherEffect.sources?.length || 0, detail: teacherEffect.failureReason || '' },
       wheatTrace: {
         ...workspace.archiveChecklist.wheatTrace,
-        status: wheat.status === '已确认' ? '已确认' : '待确认',
+        status: wheat.status === '已确认' ? '已确认' : wheat.status === '免确认' ? '免确认' : '待确认',
         traceId: wheat.id || null,
         version: Number(wheat.version || 0),
         detail: ''
@@ -6014,9 +6073,14 @@ export function useDeliveryWorkflow() {
     if (!result) return false
     const mapped = mergeLessonRecord(result)
     await Promise.all([
-      refreshRemoteLesson(task.id),
+      refreshRemoteLesson(task.id, { force: true }),
+      invalidateResource('lessons.today'),
+      invalidateResource('lessons.schedule'),
       invalidateResource('inbox-lessons'),
-      invalidateResource('pending-reviews')
+      invalidateResource('pending-reviews'),
+      invalidateResource('supervision'),
+      invalidateResource('todos'),
+      invalidateResource('workbench.summary')
     ])
     return true
   }
@@ -8663,10 +8727,66 @@ export function useDeliveryWorkflow() {
     }
   }
 
+  /**
+   * 远端提交“无人到课”终态收口：全员请假或旷课时直接归档，小麦免确认。
+   */
+  const remoteCloseNoAttendance = async (reason = '') => {
+    const task = activeTask.value
+    if (!task?.id) return false
+    if (isLessonClosed(task.status)) {
+      notify('当前课次已完成收口，无需重复操作')
+      return false
+    }
+    if (!sessionStudents.value.length) {
+      notify('当前班级没有可用学生名单，不能按无人到课归档', 'warning')
+      return false
+    }
+    if (sessionStudents.value.some((row) => !isAttendanceMarked(row))) {
+      notify('仍有学生未确认出勤，请先完成逐人点名', 'warning')
+      return false
+    }
+    if (!allStudentsAbsent.value) {
+      notify('当前仍有到课学生，请按常规课后交付流程归档', 'warning')
+      return false
+    }
+    const latest = await fetchLatestLessonRecord(task.id)
+    if (!latest) {
+      notify('课次状态刷新失败，请重试', 'error')
+      return false
+    }
+    if (isLessonClosed(latest.status)) {
+      await refreshRemoteLesson(task.id, { force: true })
+      return true
+    }
+    const normalizedReason = String(reason || '').trim()
+    const result = await runRemote('正在按无人到课归档...', () => api.lessons.closeNoAttendance(
+      task.id,
+      { version: latest.version, reason: normalizedReason || undefined },
+      createIdempotencyKey(`no-attendance-close:${task.id}`)
+    ))
+    if (!result) return false
+    mergeLessonRecord(result)
+    await Promise.all([
+      refreshRemoteLesson(task.id, { force: true }),
+      invalidateResource('lesson.workspace', { lessonId: task.id }),
+      invalidateResource('lessons.today'),
+      invalidateResource('lessons.schedule'),
+      invalidateResource('inbox-lessons'),
+      invalidateResource('supervision'),
+      invalidateResource('todos'),
+      invalidateResource('workbench.summary')
+    ])
+    notify('本节课已按无人到课归档', 'success')
+    return true
+  }
+
   const remoteArchiveAll = async () => {
     if (archiveRunState.phase === 'running') return false
     const requestedTask = activeTask.value
     if (!requestedTask?.id) return false
+    if (allStudentsAbsent.value && !isLessonClosed(requestedTask.status)) {
+      return remoteCloseNoAttendance()
+    }
 
     const preparation = await ensureLessonProcessingForArchive(requestedTask)
     if (preparation?.kind === 'ALREADY_COMPLETED') {
@@ -10220,6 +10340,7 @@ export function useDeliveryWorkflow() {
     qualityReviewForLesson,
     saveQualityReview: remoteSaveQualityReview,
     counts,
+    allStudentsAbsent,
     steps,
     taskProgress,
     progressForTask,
@@ -10367,6 +10488,7 @@ export function useDeliveryWorkflow() {
     retryTeacherEffect: remoteRetryTeacherEffect,
     skipTeacherEffect: remoteSkipTeacherEffect,
     confirmWheatTrace: remoteConfirmWheatTrace,
+    closeNoAttendance: remoteCloseNoAttendance,
     archiveAll: remoteArchiveAll,
     copyExport: remoteCopyExport,
     copyStudentLink: remoteCopyStudentLink,

@@ -15,7 +15,7 @@ import TeacherEffectPreview from './TeacherEffectPreview.vue'
 import ProtectedMedia from '../common/ProtectedMedia.vue'
 import MarkdownEditor from '../common/MarkdownEditor.vue'
 import FileDropPasteZone from '../common/FileDropPasteZone.vue'
-import { sameId } from '../../services/mappers'
+import { displayDateTime, sameId } from '../../services/mappers'
 import { useBackLayer } from '../../composables/useBackLayer'
 import { markdownToPlainText } from '../../services/markdown.js'
 import { isReferenceMaterialType, MATERIAL_CATEGORIES } from '../../services/materialTypes'
@@ -43,6 +43,9 @@ const resourceSearch = ref('')
 const resourceFilter = ref('全部')
 const resourceLoading = ref(false)
 const homeworkEditorOpen = ref(false)
+/** 无人到课归档的备注说明与管理员重开说明 */
+const noAttendanceReason = ref('')
+const noAttendanceReopenReason = ref('')
 const homeworkEditorField = ref('content')
 const homeworkEditorDraft = ref('')
 const homeworkEditorTextarea = ref(null)
@@ -113,10 +116,23 @@ const shareDraftStatusText = () => {
 }
 const retryShareDraft = () => props.state.retryShareDraft?.()
 const goToStep = (index) => props.state.goToStep?.(index) ?? (props.state.currentStep = index)
-// 头部进度：还没排出勤时进度没有意义，不显示；课次完成后固定为 100%。
-const lessonDone = computed(() => props.state.activeTask?.status === '已完成')
-const showLessonProgress = computed(() => lessonDone.value || (props.state.attendingRows?.length || 0) > 0)
+// 头部进度：还没排出勤时进度没有意义，不显示；已结束或全员请假/旷课时展示对应进度。
+const lessonDone = computed(() => ['已完成', '无人到课'].includes(props.state.activeTask?.status))
+const lessonNoAttendance = computed(() => props.state.activeTask?.status === '无人到课')
+const showLessonProgress = computed(() => lessonDone.value || Boolean(props.state.allStudentsAbsent) || (props.state.attendingRows?.length || 0) > 0)
 const lessonProgress = computed(() => lessonDone.value ? 100 : Math.max(0, Math.min(100, Number(props.state.taskProgress) || 0)))
+const noAttendanceBreakdown = computed(() => {
+  const rows = props.state.sessionStudents || []
+  const leave = rows.filter((row) => row.attendance === '请假').length
+  const absent = rows.filter((row) => row.attendance === '旷课').length
+  return { total: rows.length, leave, absent }
+})
+const wheatChecklistStatus = computed(() => props.state.archiveChecklist?.wheatTrace?.status || '免确认')
+
+watch(() => props.state.activeTask?.id, () => {
+  noAttendanceReason.value = ''
+  noAttendanceReopenReason.value = ''
+})
 const homeworkEditorTitle = computed(() => homeworkEditorField.value === 'content' ? '编辑任务内容' : '编辑完成方式 / 家长配合')
 const homeworkEditorPlaceholder = computed(() => homeworkEditorField.value === 'content'
   ? '例如：回家观察一种暖色系物品，说一说它的颜色和形状。'
@@ -554,6 +570,21 @@ const finishArchiveAndExit = () => runArchiveAndExit({
   exit: () => emit('back')
 })
 
+/** 提交“无人到课”归档并在成功后返回任务列表 */
+const finishNoAttendanceArchiveAndExit = () => runArchiveAndExit({
+  archive: () => props.state.closeNoAttendance?.(noAttendanceReason.value),
+  close: () => props.state.closeArchiveRun?.(),
+  exit: () => emit('back')
+})
+
+/** 管理员重开无人到课课次以便补录到课学生或重走课后流程 */
+const reopenNoAttendanceLesson = async () => {
+  if (!props.state.isAdmin) return
+  const reason = noAttendanceReopenReason.value.trim() || '恢复处理以调整出勤或补交课堂交付'
+  const ok = await props.state.transitionLesson?.('reopen', reason)
+  if (ok) noAttendanceReopenReason.value = ''
+}
+
 watch(homeworkEditorOpen, async (open) => {
   if (!open) return
   await nextTick()
@@ -575,6 +606,7 @@ watch(homeworkEditorOpen, async (open) => {
         <div class="lesson-head-sub">
           <span><AppIcon name="class" :size="15" />{{ state.activeClass.name }}</span>
           <span v-if="state.attendingRows?.length"><AppIcon name="student" :size="15" />到课 {{ state.attendingRows.length }} 人</span>
+          <span v-else-if="lessonNoAttendance || state.allStudentsAbsent"><AppIcon name="student" :size="15" />全员请假/旷课</span>
         </div>
         <p v-if="state.activeTask.topic" class="lesson-topic"><strong>本次课题</strong><span>{{ state.activeTask.topic }}</span></p>
       </div>
@@ -604,13 +636,13 @@ watch(homeworkEditorOpen, async (open) => {
         <button
           v-for="(step, index) in state.steps"
           :key="step.title"
-          :class="{ active: state.currentStep === index, finished: step.done === step.total && step.total > 0 }"
+          :class="{ active: state.currentStep === index, finished: step.done === step.total && step.total > 0, muted: step.skipped }"
           @click="goToStep(index)"
         >
           <b>{{ index + 1 }}</b>
           <span>
             <strong>{{ step.title }}</strong>
-            <small>{{ step.done === step.total && step.total > 0 ? '已完成' : `${step.done}/${step.total}` }}</small>
+            <small>{{ step.skipped ? '免处理' : step.done === step.total && step.total > 0 ? '已完成' : `${step.done}/${step.total}` }}</small>
           </span>
         </button>
       </nav>
@@ -621,6 +653,30 @@ watch(homeworkEditorOpen, async (open) => {
         <div v-if="state.activeTask.status === '异常'" class="lesson-warning">
           <strong>这节课的信息需要确认</strong>
           <span>{{ state.activeTask.exceptionReason || state.activeTask.exceptionType || '请联系管理员确认' }}</span>
+        </div>
+        <div v-if="lessonNoAttendance" class="no-attendance-closed-card">
+          <div class="no-attendance-copy">
+            <strong>已按无人到课归档</strong>
+            <small>
+              请假 {{ noAttendanceBreakdown.leave }} 人 · 旷课 {{ noAttendanceBreakdown.absent }} 人 · 小麦{{ wheatChecklistStatus }}
+              <template v-if="state.activeTask.cancelReason && state.activeTask.cancelReason !== '全员请假/旷课，无人到课归档'"> · {{ state.activeTask.cancelReason }}</template>
+              <template v-if="state.activeTask.canceledAt"> · {{ displayDateTime(state.activeTask.canceledAt) }}</template>
+            </small>
+          </div>
+          <div v-if="state.isAdmin" class="no-attendance-actions">
+            <input v-model="noAttendanceReopenReason" type="text" placeholder="重开原因" :disabled="state.isProcessing" />
+            <button class="secondary" type="button" :disabled="state.isProcessing" @click="reopenNoAttendanceLesson"><AppIcon name="retry" :size="15" />管理员重开</button>
+          </div>
+        </div>
+        <div v-else-if="!lessonDone && state.allStudentsAbsent" class="no-attendance-banner">
+          <div class="no-attendance-copy">
+            <strong>本节课全员请假/旷课（0 人到课），可直接按“无人到课”归档</strong>
+          </div>
+          <div class="no-attendance-actions">
+            <input v-model="noAttendanceReason" type="text" maxlength="300" placeholder="备注原因" :disabled="state.isProcessing" />
+            <button class="primary" type="button" :disabled="state.isProcessing" @click="finishNoAttendanceArchiveAndExit"><AppIcon name="check" :size="15" />按无人到课归档</button>
+            <button class="ghost" type="button" :disabled="state.isProcessing" @click="goToStep(4)">查看第 5 步清单</button>
+          </div>
         </div>
         <div class="attendance-summary">
           <div>
@@ -651,6 +707,7 @@ watch(homeworkEditorOpen, async (open) => {
                   :name="`attendance-${row.lessonId}-${row.studentId}`"
                   :value="option"
                   :checked="row.attendance === option"
+                  :disabled="lessonDone || state.isProcessing"
                   @change="state.activeStudentId = row.studentId; state.setAttendance(row, option)"
                 />
                 <span>{{ option }}</span>
@@ -1029,7 +1086,26 @@ watch(homeworkEditorOpen, async (open) => {
         <div class="section-head">
         </div>
         <section class="archive-checklist-panel">
-          <article class="archive-summary-card">
+          <article v-if="lessonNoAttendance" class="archive-summary-card no-attendance-closed-card">
+            <div class="no-attendance-copy">
+              <strong>已按无人到课归档</strong>
+              <small>
+                请假 {{ noAttendanceBreakdown.leave }} 人 · 旷课 {{ noAttendanceBreakdown.absent }} 人 · 小麦{{ wheatChecklistStatus }}
+                <template v-if="state.activeTask.cancelReason && state.activeTask.cancelReason !== '全员请假/旷课，无人到课归档'"> · {{ state.activeTask.cancelReason }}</template>
+                <template v-if="state.activeTask.canceledAt"> · {{ displayDateTime(state.activeTask.canceledAt) }}</template>
+              </small>
+            </div>
+            <div v-if="state.isAdmin" class="no-attendance-actions">
+              <input v-model="noAttendanceReopenReason" type="text" placeholder="重开原因" :disabled="state.isProcessing" />
+              <button class="secondary" type="button" :disabled="state.isProcessing" @click="reopenNoAttendanceLesson"><AppIcon name="retry" :size="15" />管理员重开</button>
+            </div>
+          </article>
+          <article v-else-if="state.allStudentsAbsent" class="archive-summary-card no-attendance-banner">
+            <div class="no-attendance-copy">
+              <strong>全员请假/旷课，无需后续工作</strong>
+            </div>
+          </article>
+          <article v-else class="archive-summary-card">
             <div>
               <span>归档进度</span>
               <strong>{{ state.archiveChecklistProgress.done }}/{{ state.archiveChecklistProgress.total }} 已完成</strong>
@@ -1072,7 +1148,7 @@ watch(homeworkEditorOpen, async (open) => {
                     <i :style="{ width: `${state.activeWorkspace.cloudBatch.percent || 0}%` }"></i>
                   </div>
                 </template>
-                <div v-if="item.key === 'parentTouch' && state.activeTask?.status !== '已完成'" class="touch-fallback">
+                <div v-if="item.key === 'parentTouch' && state.activeTask?.status !== '已完成' && !state.allStudentsAbsent && !lessonNoAttendance" class="touch-fallback">
                   <div v-for="row in state.attendingRows" :key="`touch-${row.lessonId}-${row.studentId}`" class="touch-fallback-row">
                     <div>
                       <strong>{{ studentFor(row.studentId).name }}<em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
@@ -1089,26 +1165,28 @@ watch(homeworkEditorOpen, async (open) => {
                 <small v-if="item.key === 'parentTouch' && state.activeTask?.status === '已完成'">历史已完成课次保留原发送记录。</small>
               </div>
               <div class="archive-check-actions">
-                <button v-if="item.key === 'studentCloudArchive'" class="secondary" :disabled="cloudArchiveActionDisabled(item)" @click="state.pushArchiveItem(item.key)"><AppIcon name="archive" :size="15" />{{ cloudArchiveActionLabel(item) }}</button>
-                <template v-if="item.key === 'teacherEffectArchive'">
-                  <button v-if="['PENDING', 'FAILED', 'SKIPPED'].includes(teacherEffectStatus) || !teacherEffect.id" class="secondary" :disabled="state.isProcessing" @click="openTeacherEffectDrawer"><AppIcon name="settings" :size="15" />{{ teacherEffectStatus === 'FAILED' ? '重新配置并生成' : '配置并生成课效图' }}</button>
-                  <button v-else-if="teacherEffectStatus === 'GENERATING'" class="secondary" disabled><AppIcon name="pending" :size="15" />生成中…</button>
-                  <button v-else-if="['GENERATED', 'CONFIRMED'].includes(teacherEffectStatus)" class="secondary" :disabled="state.isProcessing" @click="openTeacherEffectDrawer"><AppIcon name="retry" :size="15" />重新生成</button>
-                  <button v-if="teacherEffectStatus === 'FAILED' && teacherEffect.id" class="ghost" :disabled="state.isProcessing" @click="state.retryTeacherEffect"><AppIcon name="retry" :size="15" />重试任务</button>
-                  <AppStatusTag v-if="['CONFIRMED', 'SKIPPED'].includes(teacherEffectStatus)" class="status-pill" :status="item.item.status" />
+                <template v-if="!state.allStudentsAbsent && !lessonNoAttendance">
+                  <button v-if="item.key === 'studentCloudArchive'" class="secondary" :disabled="cloudArchiveActionDisabled(item)" @click="state.pushArchiveItem(item.key)"><AppIcon name="archive" :size="15" />{{ cloudArchiveActionLabel(item) }}</button>
+                  <template v-if="item.key === 'teacherEffectArchive'">
+                    <button v-if="['PENDING', 'FAILED', 'SKIPPED'].includes(teacherEffectStatus) || !teacherEffect.id" class="secondary" :disabled="state.isProcessing" @click="openTeacherEffectDrawer"><AppIcon name="settings" :size="15" />{{ teacherEffectStatus === 'FAILED' ? '重新配置并生成' : '配置并生成课效图' }}</button>
+                    <button v-else-if="teacherEffectStatus === 'GENERATING'" class="secondary" disabled><AppIcon name="pending" :size="15" />生成中…</button>
+                    <button v-else-if="['GENERATED', 'CONFIRMED'].includes(teacherEffectStatus)" class="secondary" :disabled="state.isProcessing" @click="openTeacherEffectDrawer"><AppIcon name="retry" :size="15" />重新生成</button>
+                    <button v-if="teacherEffectStatus === 'FAILED' && teacherEffect.id" class="ghost" :disabled="state.isProcessing" @click="state.retryTeacherEffect"><AppIcon name="retry" :size="15" />重试任务</button>
+                    <AppStatusTag v-if="['CONFIRMED', 'SKIPPED'].includes(teacherEffectStatus)" class="status-pill" :status="item.item.status" />
+                  </template>
+                  <div v-if="item.key === 'wheatTrace'" class="wheat-confirm-actions">
+                    <label class="send-check-control" :class="{ 'is-checked': item.item.status === '已确认' }">
+                      <input
+                        type="checkbox"
+                        :checked="item.item.status === '已确认'"
+                        :disabled="state.isProcessing || item.item.status === '已确认'"
+                        @change="state.confirmWheatTrace"
+                      />
+                      <span class="send-check-mark" aria-hidden="true">✓</span>
+                      <span>我已在小麦完成本节课消课</span>
+                    </label>
+                  </div>
                 </template>
-                <div v-if="item.key === 'wheatTrace'" class="wheat-confirm-actions">
-                  <label class="send-check-control" :class="{ 'is-checked': item.item.status === '已确认' }">
-                    <input
-                      type="checkbox"
-                      :checked="item.item.status === '已确认'"
-                      :disabled="state.isProcessing || item.item.status === '已确认'"
-                      @change="state.confirmWheatTrace"
-                    />
-                    <span class="send-check-mark" aria-hidden="true">✓</span>
-                    <span>我已在小麦完成本节课消课</span>
-                  </label>
-                </div>
               </div>
             </article>
           </section>
@@ -1285,6 +1363,8 @@ watch(homeworkEditorOpen, async (open) => {
       <footer v-if="state.currentStep !== 2 || (!studentDeliveryDrawerOpen && !studentDeliveryMobileDetailOpen)" class="wizard-actions">
         <button class="ghost" :disabled="state.currentStep === 0" @click="state.prevStep"><AppIcon name="back" :size="15" />上一步</button>
         <button v-if="state.currentStep < state.steps.length - 1" class="primary" :disabled="state.isProcessing" @click="state.nextStep"><AppIcon name="next" :size="15" />下一步</button>
+        <button v-else-if="lessonNoAttendance" class="secondary" type="button" @click="emit('back')"><AppIcon name="check" :size="16" />返回列表</button>
+        <button v-else-if="state.allStudentsAbsent" class="primary" type="button" :disabled="state.isProcessing" @click="finishNoAttendanceArchiveAndExit"><AppIcon name="check" :size="16" />按无人到课归档</button>
         <button v-else class="primary" :disabled="state.isProcessing || state.archiveRunState?.phase === 'running' || !state.archiveChecklistReady" :title="!state.archiveChecklistReady ? '请先在小麦完成消课，再返回当前页面确认' : undefined" @click="finishArchiveAndExit"><AppIcon name="check" :size="16" />完成归档</button>
       </footer>
     </template>

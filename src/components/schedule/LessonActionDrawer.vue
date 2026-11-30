@@ -12,11 +12,12 @@ const props = defineProps({
 
 defineEmits(['close', 'enter', 'edit', 'delete'])
 
-const isCompleted = computed(() => ['已完成', 'COMPLETED'].includes(props.lesson?.status))
+const isClosed = computed(() => ['已完成', '无人到课', 'COMPLETED', 'CANCELED'].includes(props.lesson?.status))
 const statusClass = computed(() => ({
   已完成: 'is-done',
   处理中: 'is-processing',
-  异常: 'is-warning'
+  异常: 'is-warning',
+  无人到课: 'is-muted'
 }[props.lesson?.status] || 'is-pending'))
 const lessonName = computed(() => props.lesson?.className || '未配置班级')
 const lessonTime = computed(() => {
@@ -48,6 +49,7 @@ const lessonSource = computed(() => ({
           <div><dt>课题</dt><dd>{{ lesson.topic || '未填写' }}</dd></div>
           <div><dt>课次类型</dt><dd>{{ lesson.lessonType || '其他' }}</dd></div>
           <div><dt>来源</dt><dd>{{ lessonSource }}</dd></div>
+          <div v-if="lesson.cancelReason"><dt>收口说明</dt><dd>{{ lesson.cancelReason }}</dd></div>
         </dl>
 
         <div class="lesson-action-buttons">
@@ -55,17 +57,17 @@ const lessonSource = computed(() => ({
             <AppIcon name="play" :size="16" />
             <strong>进入课后处理</strong>
           </button>
-          <button v-if="canEdit" class="secondary lesson-action-button" type="button" :disabled="busy || isCompleted" @click="$emit('edit')">
+          <button v-if="canEdit" class="secondary lesson-action-button" type="button" :disabled="busy || isClosed" @click="$emit('edit')">
             <AppIcon name="edit" :size="16" />
             <strong>编辑课次</strong>
           </button>
-          <button v-if="canEdit" class="secondary lesson-action-button" type="button" :disabled="busy || isCompleted" @click="$emit('delete')">
+          <button v-if="canEdit" class="secondary lesson-action-button" type="button" :disabled="busy || isClosed" @click="$emit('delete')">
             <AppIcon name="delete" :size="16" />
             <strong>删除课次</strong>
           </button>
         </div>
 
-        <p v-if="isCompleted" class="lesson-action-hint">已完成课次不可删除，如需调整请进入课后处理查看归档状态。</p>
+        <p v-if="isClosed" class="lesson-action-hint">{{ lesson.status === '无人到课' || lesson.status === 'CANCELED' ? '已按无人到课归档，不可编辑或删除；如需调整可进入课后处理重开。' : '已完成课次不可删除，如需调整请进入课后处理查看归档状态。' }}</p>
       </div>
   </AppDrawer>
 </template>

@@ -106,7 +106,7 @@ const mobileGroupEntries = computed(() =>
 
 const listValue = (value) => Array.isArray(value) ? value : Array.isArray(value?.value) ? value.value : []
 const inboxLessons = computed(() => listValue(state.visibleInboxLessons))
-const pendingCount = computed(() => inboxLessons.value.filter((task) => task.status !== '已完成').length)
+const pendingCount = computed(() => inboxLessons.value.filter((task) => !['已完成', '无人到课'].includes(task.status)).length)
 const wecomPendingCount = computed(() => listValue(state.wecomSendTasks).filter((task) => ['待绑定家长群', '待老师确认发送', '发送失败'].includes(task.status)).length)
 const cloudIssueCount = computed(() => listValue(state.cloudArchiveTodos).filter((job) => job.statusCode === 'FAILED' || job.status === '同步失败').length)
 const reviewPendingCount = computed(() => state.canQualityReview

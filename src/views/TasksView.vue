@@ -31,8 +31,9 @@ const todayTasks = computed(() => {
   const matched = props.state.visibleTasks.filter((task) => task.dateValue === props.state.latestLessonDate)
   return matched.length ? matched : props.state.visibleTasks
 })
-const unfinishedTasks = computed(() => todayTasks.value.filter((task) => task.status !== '已完成'))
+const unfinishedTasks = computed(() => todayTasks.value.filter((task) => !['已完成', '无人到课'].includes(task.status)))
 const completedTasks = computed(() => todayTasks.value.filter((task) => task.status === '已完成'))
+const noAttendanceTasks = computed(() => todayTasks.value.filter((task) => task.status === '无人到课'))
 const nextTask = computed(() => unfinishedTasks.value[0] || todayTasks.value[0])
 
 const openTask = (task) => {
@@ -72,6 +73,7 @@ const backFromWorkspace = () => {
     <div class="today-summary">
       <article><strong>{{ todayTasks.length }}</strong><span>今日课次</span></article>
       <article><strong>{{ completedTasks.length }}</strong><span>已完成</span></article>
+      <article v-if="noAttendanceTasks.length"><strong>{{ noAttendanceTasks.length }}</strong><span>无人到课</span></article>
     </div>
     <TaskList
       class="today-task-list"

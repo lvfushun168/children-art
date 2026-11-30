@@ -5,6 +5,7 @@ import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
 import AppDatePicker from '../components/common/AppDatePicker.vue'
 import { addDaysValue } from '../utils/scheduleCalendar.js'
+import { summarizeSupervisionStats } from '../services/lessonWorkflow.js'
 import { sameId } from '../services/mappers'
 
 const props = defineProps({
@@ -42,7 +43,8 @@ const statusOrder = {
   异常: 0,
   待处理: 1,
   处理中: 2,
-  已完成: 3
+  已完成: 3,
+  无人到课: 4
 }
 
 const scoreDraftFor = (lesson) => {
@@ -74,32 +76,15 @@ const pendingReviewLessons = computed(() =>
   reviewLessons.value.filter((lesson) => lesson.review?.status !== '已评分')
 )
 
-const todayStats = computed(() => {
-  const completed = todayLessons.value.filter((lesson) => lesson.status === '已完成')
-  return {
-    total: todayLessons.value.length,
-    completed: completed.length,
-    working: todayLessons.value.filter((lesson) => ['待处理', '处理中'].includes(lesson.status)).length,
-    exception: todayLessons.value.filter((lesson) => lesson.status === '异常').length,
-    pendingReview: completed.filter((lesson) => lesson.review?.status !== '已评分').length
-  }
-})
+const todayStats = computed(() => summarizeSupervisionStats(todayLessons.value))
 
 const teacherDayStats = computed(() =>
   teacherOptions.value.map((teacher) => {
     const lessons = todayLessons.value.filter((lesson) => lesson.teacher === teacher.name)
-    const completed = lessons.filter((lesson) => lesson.status === '已完成')
-    const scores = completed.map((lesson) => lesson.review?.score).filter((score) => Number.isFinite(Number(score))).map(Number)
     return {
       teacher,
       lessons,
-      total: lessons.length,
-      completed: completed.length,
-      working: lessons.filter((lesson) => ['待处理', '处理中'].includes(lesson.status)).length,
-      exception: lessons.filter((lesson) => lesson.status === '异常').length,
-      pendingReview: completed.filter((lesson) => lesson.review?.status !== '已评分').length,
-      averageScore: scores.length ? Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10 : null,
-      completionRate: lessons.length ? Math.round((completed.length / lessons.length) * 100) : 0
+      ...summarizeSupervisionStats(lessons)
     }
   })
 )
@@ -197,6 +182,7 @@ const backToReviewList = () => {
         <div class="supervision-toolbar-metrics">
           <article><span>今日课次</span><strong>{{ todayStats.total }}</strong></article>
           <article><span>已完成</span><strong>{{ todayStats.completed }}</strong></article>
+          <article><span>无人到课</span><strong>{{ todayStats.noAttendance }}</strong></article>
           <article><span>处理中</span><strong>{{ todayStats.working }}</strong></article>
           <article><span>异常</span><strong>{{ todayStats.exception }}</strong></article>
           <article><span>待评分</span><strong>{{ todayStats.pendingReview }}</strong></article>
@@ -211,8 +197,8 @@ const backToReviewList = () => {
           type="button"
         >
           <span>{{ item.teacher.name }}</span>
-          <strong>{{ item.completed }}/{{ item.total }} 节</strong>
-          <small>{{ item.working }} 处理中 · {{ item.exception }} 异常 · {{ item.pendingReview }} 待评分</small>
+          <strong>{{ item.completed }}/{{ item.deliverableTotal }} 节</strong>
+          <small>{{ item.working }} 处理中 · {{ item.exception }} 异常 · {{ item.pendingReview }} 待评分<template v-if="item.noAttendance"> · {{ item.noAttendance }} 无人到课</template></small>
           <div class="progress-track slim"><i :style="{ width: `${item.completionRate}%` }"></i></div>
           <em>{{ item.averageScore === null ? '暂无评分' : `${item.averageScore} 分` }}</em>
         </button>

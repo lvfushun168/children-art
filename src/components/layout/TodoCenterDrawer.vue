@@ -39,7 +39,7 @@ const cloudTodos = computed(() => stateList('cloudArchiveTodos').filter((job) =>
 const reviewTodos = computed(() => state.canQualityReview
   ? stateList('pendingReviewQueue').filter((review) => ['待评分', '已退回'].includes(review.status))
   : [])
-const pendingLessons = computed(() => lessonList.value.filter((task) => task.status !== '已完成'))
+const pendingLessons = computed(() => lessonList.value.filter((task) => !['已完成', '无人到课'].includes(task.status)))
 
 const categories = computed(() => {
   const values = [

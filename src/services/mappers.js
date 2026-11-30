@@ -23,7 +23,7 @@ export const displayDateTime = (value) => {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-const lessonStatus = { PENDING: '待处理', PROCESSING: '处理中', COMPLETED: '已完成', EXCEPTION: '异常' }
+const lessonStatus = { PENDING: '待处理', PROCESSING: '处理中', COMPLETED: '已完成', CANCELED: '无人到课', EXCEPTION: '异常' }
 const lessonStatusReverse = Object.fromEntries(Object.entries(lessonStatus).map(([key, value]) => [value, key]))
 const lessonType = { PAID: '收费课', FREE: '免费课', TRIAL: '体验课', OTHER: '其他' }
 const lessonTypeReverse = Object.fromEntries(Object.entries(lessonType).map(([key, value]) => [value, key]))
@@ -265,9 +265,11 @@ export const mapLesson = (value = {}) => ({
   course: value.courseTitle || value.course || '',
   topic: value.topic || value.lessonTopic || '',
   archived: Boolean(value.archived),
-  archiveStatus: value.status === 'COMPLETED' || value.archived ? 'FORMAL' : 'CURRENT',
+  archiveStatus: ['COMPLETED', 'CANCELED'].includes(value.status) || value.archived ? 'FORMAL' : 'CURRENT',
   lessonType: lessonType[value.lessonType] || value.lessonType || '其他',
   status: lessonStatus[value.status] || value.status || '待处理',
+  canceledAt: value.canceledAt || '',
+  cancelReason: value.cancelReason || '',
   sourceType: value.sourceType || '',
   exceptionType: value.exceptionType || '',
   exceptionReason: value.exceptionReason || '',
@@ -289,7 +291,7 @@ export const mapLesson = (value = {}) => ({
   } : null,
   worksCount: Number(value.worksCount ?? value.deliverySummary?.artworkReady ?? 0),
   highlights: Number(value.highlights || 0),
-  archived: lessonStatus[value.status] === '已完成',
+  archived: ['已完成', '无人到课'].includes(lessonStatus[value.status]),
   version: Number(value.version || 0)
 })
 export const mapAttendance = (value = {}) => ({
@@ -761,7 +763,7 @@ export const mapWheat = (value = {}) => {
     ...source,
     id: safeUiId(source.id),
     lessonId: safeUiId(source.lessonId),
-    status: ({ PENDING: '待确认', MANUALLY_COMPLETED: '已确认', NOT_REQUIRED: '待确认', EXCEPTION: '待确认' }[source.status] || source.status || '待确认'),
+    status: ({ PENDING: '待确认', MANUALLY_COMPLETED: '已确认', NOT_REQUIRED: '免确认', EXCEPTION: '待确认' }[source.status] || source.status || '待确认'),
     note: source.status === 'EXCEPTION' || source.note === '请回到小麦助教人工处理本节课完成状态'
       ? '请前往小麦助教完成消课，完成后返回本系统确认'
       : source.note || '',

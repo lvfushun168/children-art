@@ -7,6 +7,7 @@ import { useMobileMedia } from '../composables/useMobileMedia'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
+import DirectoryDrawer from '../components/common/DirectoryDrawer.vue'
 import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import { buildSelectFilterTag } from '../utils/filterSummary'
@@ -429,20 +430,20 @@ useBackLayer(isDrawerOpen, closeDrawer)
       </section>
     </section>
 
-    <div v-if="isDrawerOpen" class="directory-drawer-backdrop" @click.self="closeDrawer">
-      <section class="panel directory-drawer template-config-drawer" role="dialog" aria-modal="true">
-        <div class="section-head">
-          <div>
-            <strong>{{ mode === 'new' ? `新增${activeLabel}` : selected?.name || activeLabel }}</strong>
-          </div>
-          <div class="button-pair">
-            <button class="ghost icon-only" type="button" @click="closeDrawer" aria-label="关闭" title="关闭"><AppIcon name="close" :size="16" /></button>
-            <button v-if="mode === 'detail' && canWriteTemplates" class="secondary" type="button" @click="startEdit">编辑</button>
-            <button v-if="mode !== 'detail'" class="primary" type="button" :disabled="formReadonly || (mode === 'edit' && !isDirty)" @click="save"><AppIcon name="save" :size="16" />{{ saving ? '保存中…' : '保存模板' }}</button>
-          </div>
-        </div>
+    <DirectoryDrawer
+      :open="isDrawerOpen"
+      :title="mode === 'new' ? `新增${activeLabel}` : selected?.name || activeLabel"
+      drawer-class="template-config-drawer"
+      role="dialog"
+      aria-modal="true"
+      @close="closeDrawer"
+    >
+      <template #primary-actions>
+        <button v-if="mode === 'detail' && canWriteTemplates" class="secondary" type="button" @click="startEdit"><AppIcon name="edit" :size="15" />编辑</button>
+        <button v-if="mode !== 'detail'" class="primary" type="button" :disabled="formReadonly || (mode === 'edit' && !isDirty)" @click="save"><AppIcon name="save" :size="16" />{{ saving ? '保存中…' : '保存模板' }}</button>
+      </template>
 
-        <form class="template-drawer-form" @submit.prevent="save">
+      <form class="template-drawer-form" @submit.prevent="save">
           <fieldset :disabled="formReadonly">
             <template v-if="activeType === 'comment'">
               <section class="master-form-section">
@@ -509,7 +510,6 @@ useBackLayer(isDrawerOpen, closeDrawer)
             </template>
           </fieldset>
         </form>
-      </section>
-    </div>
+    </DirectoryDrawer>
   </section>
 </template>

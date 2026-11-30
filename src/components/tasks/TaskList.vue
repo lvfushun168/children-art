@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useBackLayer } from '../../composables/useBackLayer'
 import { sameId } from '../../services/mappers'
 import DateTimeRangeField from '../common/DateTimeRangeField.vue'
+import DirectoryDrawer from '../common/DirectoryDrawer.vue'
 import AppIcon from '../common/AppIcon.vue'
 import AppStatusTag from '../common/AppStatusTag.vue'
 
@@ -210,32 +211,25 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
       <AppStatusTag :status="`${task.status} · ${progressForTask(task)}%`" />
     </button>
 
-    <div
-      v-if="showLessonDialog"
-      class="directory-drawer-backdrop lesson-drawer-backdrop"
-      @click.self="showLessonDialog = false"
+    <DirectoryDrawer
+      :open="showLessonDialog"
+      :title="isTemporary ? '创建临时课' : '补录班级课次'"
+      backdrop-class="lesson-drawer-backdrop"
+      drawer-class="master-detail lesson-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="新增课次 / 手动补录"
+      @close="showLessonDialog = false"
     >
-      <section
-        class="master-detail panel directory-drawer lesson-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="新增课次 / 手动补录"
-      >
-        <div class="section-head">
-          <div>
-            <strong>{{ isTemporary ? '创建临时课' : '补录班级课次' }}</strong>
-          </div>
-          <div class="button-pair lesson-drawer-actions">
-            <button class="ghost icon-only" type="button" @click="showLessonDialog = false" aria-label="关闭" title="关闭"><AppIcon name="close" :size="16" /></button>
-            <button class="primary" type="button" :class="{ 'is-loading': isSubmitting }" :disabled="isSubmitting" @click="saveLesson">
-              <span v-if="isSubmitting" class="btn-spinner" aria-hidden="true"></span>
-              <AppIcon v-else name="save" :size="16" />
-              {{ isSubmitting ? '正在创建…' : isTemporary ? '创建临时课' : '创建课后待办' }}
-            </button>
-          </div>
-        </div>
+      <template #primary-actions>
+        <button class="primary" type="button" :class="{ 'is-loading': isSubmitting }" :disabled="isSubmitting" @click="saveLesson">
+          <span v-if="isSubmitting" class="btn-spinner" aria-hidden="true"></span>
+          <AppIcon v-else name="save" :size="16" />
+          {{ isSubmitting ? '正在创建…' : isTemporary ? '创建临时课' : '创建课后待办' }}
+        </button>
+      </template>
 
-        <div class="lesson-mode-switch" role="tablist" aria-label="课次类型">
+      <div class="lesson-mode-switch" role="tablist" aria-label="课次类型">
           <button
             v-for="option in lessonModeOptions"
             :key="option.value"
@@ -287,7 +281,6 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
         </div>
 
         <p v-if="formError" class="lesson-form-error">{{ formError }}</p>
-      </section>
-    </div>
+    </DirectoryDrawer>
   </aside>
 </template>

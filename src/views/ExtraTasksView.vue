@@ -11,6 +11,7 @@ import AppIcon from '../components/common/AppIcon.vue'
 import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
 import PaginationBar from '../components/common/PaginationBar.vue'
+import DirectoryDrawer from '../components/common/DirectoryDrawer.vue'
 import AppDatePicker from '../components/common/AppDatePicker.vue'
 import AppDateRangePicker from '../components/common/AppDateRangePicker.vue'
 import FilterBar from '../components/common/FilterBar.vue'
@@ -437,20 +438,23 @@ useBackLayer(drawerOpen, returnToList)
       </div>
     </section>
 
-    <div v-if="drawerOpen" class="directory-drawer-backdrop" @click.self="returnToList">
-      <section class="panel directory-drawer">
-      <div class="section-head">
-        <div>
-          <strong>{{ mode === 'new' ? '新增课外任务' : selected?.title }}</strong>
-        </div>
-        <div class="button-pair">
-          <button v-if="mode === 'detail'" class="ghost icon-only" type="button" @click="returnToList" aria-label="关闭" title="关闭"><AppIcon name="close" :size="15" /></button>
-          <button v-if="mode === 'detail' && activeTab === 'task'" class="secondary" type="button" @click="startEdit">编辑任务</button>
-          <button v-if="mode !== 'detail'" class="ghost icon-only" type="button" @click="cancelEdit" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
-          <button v-if="mode !== 'detail'" class="primary" @click="save"><AppIcon name="save" :size="16" />保存</button>
-          <button v-if="mode === 'detail' && activeTab === 'works'" class="primary" @click="startNewWork"><AppIcon name="upload" :size="16" />上传课外作品</button>
-        </div>
-      </div>
+    <DirectoryDrawer
+      :open="drawerOpen"
+      :title="mode === 'new' ? '新增课外任务' : selected?.title || ''"
+      @close="returnToList"
+    >
+      <template #primary-actions>
+        <button v-if="mode === 'detail' && activeTab === 'task'" class="secondary" type="button" @click="startEdit"><AppIcon name="edit" :size="15" />编辑任务</button>
+        <template v-if="mode !== 'detail'">
+          <button class="ghost directory-drawer-cancel" type="button" @click="cancelEdit" aria-label="取消" title="取消">
+            <AppIcon name="close" :size="15" />
+            <span class="directory-drawer-cancel-label">取消</span>
+          </button>
+          <button class="primary" type="button" @click="save"><AppIcon name="save" :size="16" />保存</button>
+        </template>
+        <button v-if="mode === 'detail' && activeTab === 'works'" class="primary" type="button" @click="startNewWork"><AppIcon name="upload" :size="16" />上传课外作品</button>
+      </template>
+
       <div v-if="detailError" class="notice-box error-box" role="alert">
         <small>{{ detailError }}</small>
         <button v-if="selected" class="ghost" type="button" @click="selectTask(selected)"><AppIcon name="retry" :size="15" />重试</button>
@@ -549,7 +553,6 @@ useBackLayer(drawerOpen, returnToList)
           </div>
         </template>
       </section>
-      </section>
-    </div>
+    </DirectoryDrawer>
   </section>
 </template>

@@ -8,6 +8,7 @@ import { useMobileMedia } from '../composables/useMobileMedia'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
+import DirectoryDrawer from '../components/common/DirectoryDrawer.vue'
 import { sameId } from '../services/mappers'
 import {
   DEFAULT_BAIDU_BACKEND_BASE_URL,
@@ -934,25 +935,27 @@ useBackLayer(isBaiduDrawerOpen, closeBaiduProviderDrawer)
     </section>
   </section>
 
-  <div v-if="isBaiduDrawerOpen" class="directory-drawer-backdrop" @click.self="closeBaiduProviderDrawer">
-    <section v-if="baiduDrawerProvider" class="panel directory-drawer template-config-drawer" role="dialog" aria-modal="true">
-      <div class="section-head">
-        <div>
-          <strong>{{ baiduDrawerMode === 'new' ? '新增百度网盘账号' : baiduDrawerProvider.name || '百度网盘账号' }}</strong>
-          <small class="template-drawer-meta">
-            {{ baiduAccountIdentityLabel(baiduDrawerProvider) }}<template v-if="baiduDrawerProvider.baiduUid"> · UID {{ baiduDrawerProvider.baiduUid }}</template>
-          </small>
-        </div>
-        <div class="button-pair">
-          <button class="ghost icon-only" type="button" @click="closeBaiduProviderDrawer" aria-label="关闭" title="关闭"><AppIcon name="close" :size="16" /></button>
-          <button class="primary" type="button" :disabled="!String(baiduDrawerProvider.name || '').trim()" @click="saveBaiduProvider">
-            <AppIcon name="save" :size="16" />
-            {{ baiduDrawerMode === 'new' ? '保存账号' : '保存修改' }}
-          </button>
-        </div>
-      </div>
+  <DirectoryDrawer
+    :open="Boolean(isBaiduDrawerOpen && baiduDrawerProvider)"
+    :title="baiduDrawerMode === 'new' ? '新增百度网盘账号' : baiduDrawerProvider?.name || '百度网盘账号'"
+    drawer-class="template-config-drawer"
+    role="dialog"
+    aria-modal="true"
+    @close="closeBaiduProviderDrawer"
+  >
+    <template v-if="baiduDrawerProvider" #header-meta>
+      <small class="template-drawer-meta">
+        {{ baiduAccountIdentityLabel(baiduDrawerProvider) }}<template v-if="baiduDrawerProvider.baiduUid"> · UID {{ baiduDrawerProvider.baiduUid }}</template>
+      </small>
+    </template>
+    <template v-if="baiduDrawerProvider" #primary-actions>
+      <button class="primary" type="button" :disabled="!String(baiduDrawerProvider.name || '').trim()" @click="saveBaiduProvider">
+        <AppIcon name="save" :size="16" />
+        {{ baiduDrawerMode === 'new' ? '保存账号' : '保存修改' }}
+      </button>
+    </template>
 
-      <form class="template-drawer-form" @submit.prevent="saveBaiduProvider">
+    <form v-if="baiduDrawerProvider" class="template-drawer-form" @submit.prevent="saveBaiduProvider">
         <section class="master-form-section">
           <strong>账号配置</strong>
           <div class="form-grid baidu-meta-grid">
@@ -1067,6 +1070,5 @@ useBackLayer(isBaiduDrawerOpen, closeBaiduProviderDrawer)
           {{ baiduDrawerProvider.testMessage }}
         </p>
       </form>
-    </section>
-  </div>
+  </DirectoryDrawer>
 </template>

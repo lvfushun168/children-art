@@ -45,9 +45,9 @@ const removeRow = (index) => {
     <div class="schedule-slot-head">
       <div>
         <strong>固定上课时段</strong>
-        <small>一个班级可以配置多个每周时段，所有时段使用班级默认老师和课程。</small>
+        <small>一个班级可配置多个每周时段，共用默认老师和课程。</small>
       </div>
-      <button class="ghost" type="button" :disabled="disabled" @click="addRow"><AppIcon name="add" :size="15" />添加时段</button>
+      <button class="ghost schedule-slot-add" type="button" :disabled="disabled" @click="addRow"><AppIcon name="add" :size="15" />添加时段</button>
     </div>
 
     <div v-if="!rows.length" class="schedule-slot-empty">
@@ -55,19 +55,19 @@ const removeRow = (index) => {
     </div>
 
     <div v-for="(row, index) in rows" :key="row.id || `new-${index}`" class="schedule-slot-row">
-      <label>
+      <div class="slot-field slot-field-weekday">
         <span>星期</span>
         <AdaptiveSelect :model-value="row.weekday" :options="weekdays" :disabled="disabled" @update:model-value="updateRow(index, 'weekday', Number($event))" />
-      </label>
-      <label>
+      </div>
+      <label class="slot-field slot-field-start">
         <span>开始</span>
         <AppTimeField :model-value="row.startTime || ''" aria-label="开始时间" placeholder="开始时间" :disabled="disabled" @update:model-value="updateRow(index, 'startTime', $event)" />
       </label>
-      <label>
+      <label class="slot-field slot-field-end">
         <span>结束</span>
         <AppTimeField :model-value="row.endTime || ''" aria-label="结束时间" placeholder="结束时间" :required="!row.id" :disabled="disabled" @update:model-value="updateRow(index, 'endTime', $event)" />
       </label>
-      <button class="danger-text" type="button" :disabled="disabled" @click="removeRow(index)"><AppIcon name="delete" :size="14" />删除</button>
+      <button class="danger-text slot-row-remove" type="button" :disabled="disabled" @click="removeRow(index)"><AppIcon name="delete" :size="14" />删除</button>
       <small v-if="row.id && !row.endTime" class="legacy-slot-note">历史数据未识别到结束时间，可先保留，之后补充。</small>
     </div>
 
@@ -80,10 +80,10 @@ const removeRow = (index) => {
   display: grid;
   gap: 12px;
   grid-column: 1 / -1;
-  padding: 14px;
+  padding: 13px;
   border: 1px solid var(--color-border-soft);
-  border-radius: 14px;
-  background: var(--color-surface-muted);
+  border-radius: 8px;
+  background: var(--color-surface);
 }
 .schedule-slot-head,
 .schedule-slot-row {
@@ -94,12 +94,21 @@ const removeRow = (index) => {
 }
 .schedule-slot-head {
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  flex-wrap: nowrap;
 }
 .schedule-slot-head div,
-.schedule-slot-row label {
+.schedule-slot-row .slot-field {
   display: grid;
   gap: 5px;
+  min-width: 0;
+}
+.schedule-slot-head div {
+  flex: 1 1 0;
+}
+.schedule-slot-add {
+  flex: none;
+  white-space: nowrap;
 }
 .schedule-slot-head small,
 .schedule-slot-row span,
@@ -108,13 +117,13 @@ const removeRow = (index) => {
   color: var(--color-muted);
   font-size: 12px;
 }
-.schedule-slot-row label {
+.schedule-slot-row .slot-field {
   min-width: 130px;
 }
 .schedule-slot-row input {
   min-height: 38px;
 }
-.schedule-slot-row .danger-text {
+.schedule-slot-row .slot-row-remove {
   margin-bottom: 8px;
 }
 .legacy-slot-note {
@@ -123,5 +132,41 @@ const removeRow = (index) => {
 }
 .form-error {
   color: var(--color-danger);
+}
+
+@media (max-width: 680px) {
+  .schedule-slot-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid var(--color-border-soft);
+    border-radius: 8px;
+    background: var(--color-surface-muted);
+  }
+  .schedule-slot-row .slot-field {
+    min-width: 0;
+  }
+  .slot-field-weekday {
+    grid-column: 1 / 2;
+  }
+  .slot-row-remove {
+    grid-column: 2 / 3;
+    grid-row: 1;
+    justify-self: end;
+    align-self: end;
+    margin-bottom: 0;
+    min-height: 40px;
+  }
+  .slot-field-start {
+    grid-column: 1 / 2;
+  }
+  .slot-field-end {
+    grid-column: 2 / 3;
+  }
+  .legacy-slot-note {
+    grid-column: 1 / -1;
+  }
 }
 </style>

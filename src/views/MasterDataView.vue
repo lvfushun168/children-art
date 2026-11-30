@@ -11,6 +11,8 @@ import AppIcon from '../components/common/AppIcon.vue'
 import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
 import PaginationBar from '../components/common/PaginationBar.vue'
+import DirectoryDrawer from '../components/common/DirectoryDrawer.vue'
+import RequiredMark from '../components/common/RequiredMark.vue'
 import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import { useAutoFilter } from '../composables/useAutoFilter'
@@ -65,6 +67,9 @@ const selectedWecomGroupId = ref(null)
 const generationClass = ref(null)
 const showGenerationDialog = ref(false)
 const classStudentSearch = ref('')
+const classStudentOnlyUnassigned = ref(false)
+const classStudentFilterTab = ref('all')
+const classStudentPickerOpen = ref(false)
 
 const studentProfileSections = [
   {
@@ -264,21 +269,29 @@ const classRosterRequired = computed(() => props.entity === 'classes'
   && draft.value.status === '开班中'
   && !isTemporaryClassDraft())
 const classRosterMissing = computed(() => classRosterRequired.value && !(draft.value.studentIds || []).length)
+const activeClassStudents = computed(() => activeItems(props.state.students || []))
+const selectedClassStudents = computed(() => {
+  const selectedIds = draft.value.studentIds || []
+  return activeClassStudents.value.filter((student) => selectedIds.some((id) => sameId(id, student.id)))
+})
 const selectedClassStudentCount = computed(() => (draft.value.studentIds || []).length)
-const classStudentCount = computed(() => activeItems(props.state.students || []).length)
+const classStudentCount = computed(() => activeClassStudents.value.length)
+const unassignedClassStudentCount = computed(() => activeClassStudents.value.filter((student) => !student.classId).length)
 const visibleClassStudents = computed(() => {
   const keyword = classStudentSearch.value.trim().toLocaleLowerCase()
   const selectedIds = draft.value.studentIds || []
   const isSelected = (student) => selectedIds.some((id) => sameId(id, student.id))
-  const matches = (student) => {
+  const filtered = activeClassStudents.value.filter((student) => {
+    if (classStudentFilterTab.value === 'selected' && !isSelected(student)) return false
+    if (classStudentOnlyUnassigned.value && student.classId) return false
     if (!keyword) return true
     return [student.name, student.nickname, student.phone, student.parent, student.studentNo, student.studentNumber]
       .filter(Boolean)
       .some((value) => String(value).toLocaleLowerCase().includes(keyword))
-  }
-  return activeItems(props.state.students || [])
-    .filter(matches)
-    .sort((left, right) => Number(isSelected(right)) - Number(isSelected(left)))
+  })
+  // 手机端全屏选人时不实时重排，避免勾选后列表跳动；桌面端保留已选置顶。
+  if (isMobileFlow.value) return filtered
+  return [...filtered].sort((left, right) => Number(isSelected(right)) - Number(isSelected(left)))
 })
 const blankCommunicationDraft = () => ({
   studentId: selected.value?.id || null,
@@ -869,6 +882,22 @@ const cancelEdit = () => {
   clearSelection()
 }
 
+const openClassStudentPicker = () => {
+  if (formReadonly.value) return
+  classStudentSearch.value = ''
+  classStudentFilterTab.value = 'all'
+  classStudentPickerOpen.value = true
+}
+
+const closeClassStudentPicker = () => {
+  classStudentPickerOpen.value = false
+}
+
+const clearAllClassStudents = () => {
+  if (formReadonly.value) return
+  draft.value.studentIds = []
+}
+
 const toggleStudentInClass = (studentId) => {
   const ids = draft.value.studentIds || []
   draft.value.studentIds = ids.some((id) => sameId(id, studentId)) ? ids.filter((id) => !sameId(id, studentId)) : [...ids, studentId]
@@ -880,9 +909,15 @@ const teacherName = (teacherId) => props.state.teachers.find((item) => sameId(it
 
 useMobileMedia(isMobileFlow, (matches) => {
   if (matches) mobileShowingDetail.value = false
+  else classStudentPickerOpen.value = false
+})
+
+watch(drawerOpen, (open) => {
+  if (!open) classStudentPickerOpen.value = false
 })
 
 useBackLayer(drawerOpen, returnToList)
+useBackLayer(classStudentPickerOpen, closeClassStudentPicker)
 useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
 </script>
 
@@ -1010,21 +1045,30 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       </div>
     </section>
 
-    <div v-if="drawerOpen" class="directory-drawer-backdrop" @click.self="returnToList">
-      <section class="master-detail panel directory-drawer">
-      <div class="section-head">
-        <div>
-          <strong>{{ mode === 'new' ? config.action : selected?.name || selected?.title }}</strong>
-        </div>
-        <div class="button-pair">
-          <button v-if="showCloseAction" class="ghost icon-only" type="button" @click="returnToList" aria-label="关闭" title="关闭"><AppIcon name="close" :size="15" /></button>
-          <button v-if="mode === 'detail' && !selected?.archived && canEditMasterData" class="secondary" type="button" @click="startEdit"><AppIcon name="edit" :size="15" />编辑</button>
-          <button v-if="mode === 'detail' && isArchivableEntity && selected?.archived && canEditMasterData" class="secondary" type="button" :disabled="detailLoading" @click="restoreSelected"><AppIcon name="retry" :size="15" />恢复</button>
-          <button v-if="isArchivableEntity && selected && !selected.archived && canEditMasterData" class="danger-text" type="button" :disabled="detailLoading || saving" @click="archiveSelected"><AppIcon name="archive" :size="15" />归档</button>
-          <button v-if="showMasterActions" class="ghost icon-only" type="button" @click="cancelEdit" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
-          <button v-if="showMasterActions" class="primary" type="button" :disabled="saving || detailLoading || (mode === 'edit' && !isDirty)" @click="save"><AppIcon name="save" :size="15" />{{ mode === 'new' ? '保存' : '保存修改' }}</button>
-        </div>
-      </div>
+    <DirectoryDrawer
+      :open="drawerOpen"
+      :title="mode === 'new' ? config.action : selected?.name || selected?.title || ''"
+      :close-disabled="saving"
+      drawer-class="master-detail"
+      @close="returnToList"
+    >
+      <template v-if="isArchivableEntity && selected && canEditMasterData" #secondary-actions>
+        <button v-if="mode === 'detail' && selected?.archived" class="secondary" type="button" :disabled="detailLoading" @click="restoreSelected"><AppIcon name="retry" :size="15" />恢复</button>
+        <button v-if="!selected.archived" class="danger-text" type="button" :disabled="detailLoading || saving" @click="archiveSelected"><AppIcon name="archive" :size="15" />归档</button>
+      </template>
+
+      <template #primary-actions>
+        <button v-if="mode === 'detail' && !selected?.archived && canEditMasterData" class="secondary" type="button" @click="startEdit"><AppIcon name="edit" :size="15" />编辑</button>
+        <template v-if="showMasterActions">
+          <button class="ghost directory-drawer-cancel" type="button" :disabled="saving" @click="cancelEdit" aria-label="取消" title="取消">
+            <AppIcon name="close" :size="15" />
+            <span class="directory-drawer-cancel-label">取消</span>
+          </button>
+          <button class="primary" type="button" :disabled="saving || detailLoading || (mode === 'edit' && !isDirty)" @click="save">
+            <AppIcon name="save" :size="15" />{{ mode === 'new' ? '保存' : '保存修改' }}
+          </button>
+        </template>
+      </template>
 
       <section v-if="detailLoading" class="notice-box">
         <small><LoadingSpinner /></small>
@@ -1040,21 +1084,24 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       </section>
 
       <template v-if="entity === 'teachers'">
-        <div class="form-grid">
-          <label>姓名<input v-model="draft.name" :disabled="formReadonly" /></label>
-          <label>手机号<input v-model="draft.phone" :disabled="formReadonly" /></label>
-          <label>职称<input v-model="draft.role" :disabled="formReadonly" /></label>
-          <label>
-            状态
-            <AdaptiveSelect v-model="draft.status" :options="['启用', '停用']" :disabled="formReadonly" />
-          </label>
-          <label class="wide">
-            绑定已有账号
-            <AdaptiveSelect v-model="draft.userId" :options="[{ label: '未绑定账号', value: null }, ...availableIdentityUsers]" :disabled="formReadonly" />
-            <small>账号创建和停用仍在“账号管理”中完成。</small>
-          </label>
-          <label class="wide">备注<textarea v-model="draft.note" rows="4" :disabled="formReadonly" /></label>
-        </div>
+        <section class="master-form-section">
+          <strong>基础信息</strong>
+          <div class="form-grid">
+            <label><span>姓名<RequiredMark /></span><input v-model="draft.name" placeholder="例如：泡泡老师" :disabled="formReadonly" /></label>
+            <label><span>手机号</span><input v-model="draft.phone" placeholder="例如：13800000000" :disabled="formReadonly" /></label>
+            <label><span>职称</span><input v-model="draft.role" placeholder="例如：老师" :disabled="formReadonly" /></label>
+            <div class="form-select-field">
+              <span class="form-select-label">状态</span>
+              <AdaptiveSelect v-model="draft.status" :options="['启用', '停用']" :disabled="formReadonly" />
+            </div>
+            <div class="form-select-field wide">
+              <span class="form-select-label">绑定已有账号</span>
+              <AdaptiveSelect v-model="draft.userId" :options="[{ label: '未绑定账号', value: null }, ...availableIdentityUsers]" :disabled="formReadonly" />
+              <small>账号创建和停用仍在“账号管理”中完成。</small>
+            </div>
+            <label class="wide"><span>备注</span><textarea v-model="draft.note" rows="4" :disabled="formReadonly" /></label>
+          </div>
+        </section>
         <div v-if="mode === 'detail'" class="master-form-section">
           <strong>账号关联</strong>
           <p v-if="selected?.userId">已关联账号：{{ state.identityUsers.find((user) => sameId(user.id, selected.userId))?.displayName || selected.userId }}</p>
@@ -1075,20 +1122,20 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
           <section class="master-form-section">
             <strong>基础信息</strong>
             <div class="form-grid">
-              <label>姓名<input v-model="draft.name" :disabled="formReadonly" /></label>
-              <label>小名<input v-model="draft.nickname" :disabled="formReadonly" /></label>
-              <label>年龄<input v-model="draft.age" type="number" :disabled="formReadonly" /></label>
-              <label>
-                所属班级
+              <label><span>姓名<RequiredMark /></span><input v-model="draft.name" placeholder="学生姓名" :disabled="formReadonly" /></label>
+              <label><span>小名</span><input v-model="draft.nickname" placeholder="可选" :disabled="formReadonly" /></label>
+              <label><span>年龄</span><input v-model="draft.age" type="number" :disabled="formReadonly" /></label>
+              <div class="form-select-field">
+                <span class="form-select-label">所属班级</span>
                 <AdaptiveSelect v-model="draft.classId" :options="activeItems(state.classes).map((klass) => ({ label: klass.name, value: klass.id }))" :disabled="formReadonly" />
-              </label>
-              <label>家长称呼<input v-model="draft.parent" :disabled="formReadonly" /></label>
-              <label>家长电话<input v-model="draft.phone" :disabled="formReadonly" /></label>
-              <label>
-                状态
+              </div>
+              <label><span>家长称呼</span><input v-model="draft.parent" placeholder="例如：妈妈" :disabled="formReadonly" /></label>
+              <label><span>家长电话</span><input v-model="draft.phone" placeholder="手机号" :disabled="formReadonly" /></label>
+              <div class="form-select-field">
+                <span class="form-select-label">状态</span>
                 <AdaptiveSelect v-model="draft.status" :options="['在读', '停课', '请假', '退费']" :disabled="formReadonly" />
-              </label>
-              <label class="wide">备注<textarea v-model="draft.note" rows="4" :disabled="formReadonly" /></label>
+              </div>
+              <label class="wide"><span>备注</span><textarea v-model="draft.note" rows="4" :disabled="formReadonly" /></label>
             </div>
           </section>
 
@@ -1145,14 +1192,14 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
             </div>
 
             <div class="communication-toolbar">
-              <label>
-                沟通方式
+              <div class="form-select-field">
+                <span class="form-select-label">沟通方式</span>
                 <AdaptiveSelect v-model="communicationMethodFilter" :options="communicationMethodOptions" />
-              </label>
-              <label>
-                跟进状态
+              </div>
+              <div class="form-select-field">
+                <span class="form-select-label">跟进状态</span>
                 <AdaptiveSelect v-model="communicationFollowFilter" :options="['全部记录', '待跟进', '无跟进']" />
-              </label>
+              </div>
             </div>
 
             <div class="communication-timeline">
@@ -1194,10 +1241,10 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
                 <label>记录人<input v-model="communicationDraft.recordedBy" /></label>
                 <label>沟通对象<input v-model="communicationDraft.contactPerson" /></label>
                 <label>对象角色<input v-model="communicationDraft.contactRole" /></label>
-                <label>
-                  沟通方式
+                <div class="form-select-field">
+                  <span class="form-select-label">沟通方式</span>
                   <AdaptiveSelect v-model="communicationDraft.contactMethod" :options="['微信', '电话', '到店沟通', '企业微信', '家长会', '其他']" />
-                </label>
+                </div>
                 <label class="wide">内容摘要<textarea v-model="communicationDraft.content" rows="5" placeholder="记录家长反馈、孩子状态、续课关注点或特殊情况" /></label>
                 <label class="wide">跟进事项<textarea v-model="communicationDraft.followUpAction" rows="4" placeholder="没有待跟进事项可留空" /></label>
               </div>
@@ -1211,29 +1258,73 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       </template>
 
       <template v-if="entity === 'classes'">
-        <div class="form-grid">
-          <label>班级名<input v-model="draft.name" :disabled="formReadonly" /></label>
-          <label>
-            任课老师
-            <AdaptiveSelect v-model="draft.teacherId" :options="activeItems(state.teachers).map((teacher) => ({ label: teacher.name, value: teacher.id }))" :disabled="formReadonly" />
-          </label>
-          <label>
-            默认课程
-            <AdaptiveSelect v-model="draft.courseId" :options="activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))" :disabled="formReadonly" />
-          </label>
-          <label>
-            状态
-            <AdaptiveSelect v-model="draft.status" :options="['筹备中', '开班中', '停课', '结课']" :disabled="formReadonly" />
-          </label>
-        </div>
+        <section class="master-form-section">
+          <strong>基础信息</strong>
+          <div class="form-grid">
+            <label>
+              <span>班级名<RequiredMark /></span>
+              <input v-model="draft.name" placeholder="例如：周六上午启蒙一班" :disabled="formReadonly" />
+            </label>
+            <div class="form-select-field">
+              <span class="form-select-label">任课老师</span>
+              <AdaptiveSelect v-model="draft.teacherId" :options="activeItems(state.teachers).map((teacher) => ({ label: teacher.name, value: teacher.id }))" :disabled="formReadonly" />
+            </div>
+            <div class="form-select-field">
+              <span class="form-select-label">默认课程</span>
+              <AdaptiveSelect v-model="draft.courseId" :options="activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))" :disabled="formReadonly" />
+            </div>
+            <div class="form-select-field">
+              <span class="form-select-label">状态</span>
+              <AdaptiveSelect v-model="draft.status" :options="['筹备中', '开班中', '停课', '结课']" :disabled="formReadonly" />
+            </div>
+          </div>
+        </section>
         <ScheduleSlotEditor v-model="draft.scheduleSlots" :disabled="formReadonly" />
         <div v-if="draft.legacySchedulePending" class="notice-box error-box">
           <small>历史“上课时间”暂时无法识别，请重新配置固定时段后再生成课次。</small>
         </div>
-        <div class="member-picker" :class="{ 'member-picker-invalid': classRosterMissing }">
+
+        <!-- 手机端采用“摘要卡片 + 独立全屏选人抽屉”，避免表单内部嵌套滚动框 -->
+        <section v-if="isMobileFlow" class="master-form-section member-summary-card" :class="{ 'member-picker-invalid': classRosterMissing }">
+          <div class="member-summary-head">
+            <div>
+              <strong>学生名单<RequiredMark v-if="classRosterRequired" /></strong>
+              <small class="member-picker-count">已选 {{ selectedClassStudentCount }} 人 / 共 {{ classStudentCount }} 人</small>
+            </div>
+            <button class="secondary member-summary-trigger" type="button" :disabled="formReadonly" @click="openClassStudentPicker">
+              <AppIcon name="add" :size="15" />{{ selectedClassStudentCount ? '管理名单' : '选择学生' }}
+            </button>
+          </div>
+          <div v-if="selectedClassStudents.length" class="member-summary-chips">
+            <button
+              v-for="student in selectedClassStudents"
+              :key="student.id"
+              type="button"
+              class="member-selected-chip"
+              :disabled="formReadonly"
+              @click="toggleStudentInClass(student.id)"
+            >
+              <span>{{ student.name }}</span>
+              <AppIcon v-if="!formReadonly" name="close" :size="12" />
+            </button>
+          </div>
+          <small v-else class="field-hint">
+            {{ classRosterRequired ? '开班中的普通班级至少需要选择一名学生，请点击右上角选择。' : '暂未选择学生，可点击右上角从名单中添加。' }}
+          </small>
+          <small v-if="classRosterMissing" class="field-hint field-hint-error">开班中的普通班级至少需要选择一名学生。</small>
+        </section>
+
+        <!-- 桌面端保留内联多选框，并同步提供“只看未分班”开关 -->
+        <div v-else class="member-picker" :class="{ 'member-picker-invalid': classRosterMissing }">
           <div class="member-picker-head">
             <strong>学生名单<span v-if="classRosterRequired" class="required-mark">（至少选择 1 名）</span></strong>
-            <small class="member-picker-count">已选 {{ selectedClassStudentCount }} 人 / 共 {{ classStudentCount }} 人</small>
+            <div class="member-picker-tools">
+              <label class="member-unassigned-toggle">
+                <input v-model="classStudentOnlyUnassigned" type="checkbox" :disabled="detailLoading || saving" />
+                <span>只看未分班（{{ unassignedClassStudentCount }}）</span>
+              </label>
+              <small class="member-picker-count">已选 {{ selectedClassStudentCount }} 人 / 共 {{ classStudentCount }} 人</small>
+            </div>
           </div>
           <label class="member-picker-search">
             <span class="visually-hidden">搜索学生</span>
@@ -1251,46 +1342,51 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       </template>
 
       <template v-if="entity === 'courses'">
-        <div class="form-grid">
-          <label>课程类别/课程资料<input v-model="draft.title" :disabled="formReadonly" /></label>
-          <label>适用年龄<input v-model="draft.age" :disabled="formReadonly" /></label>
-          <label>默认关注点<input v-model="draft.defaultFocus" disabled /></label>
-          <label>材料<input v-model="draft.materials" :disabled="formReadonly" /></label>
-          <label>
-            课评模板
-            <AdaptiveSelect v-model="draft.commentTemplate" :options="state.templates.comment.map((template) => template.name)" disabled />
-          </label>
-          <label>
-            图片模板
-            <AdaptiveSelect v-model="draft.imageTemplate" :options="state.templates.image.map((template) => template.name)" disabled />
-          </label>
-          <label class="wide">教学目标<textarea v-model="draft.goal" rows="3" :disabled="formReadonly" /></label>
-          <label class="wide">AI 参考材料和特殊话术<textarea v-model="draft.reference" rows="5" :disabled="formReadonly" /></label>
-        </div>
+        <section class="master-form-section">
+          <strong>基础信息</strong>
+          <div class="form-grid">
+            <label><span>课程类别/课程资料<RequiredMark /></span><input v-model="draft.title" placeholder="例如：创意水彩启蒙" :disabled="formReadonly" /></label>
+            <label><span>适用年龄</span><input v-model="draft.age" placeholder="例如：5-7岁" :disabled="formReadonly" /></label>
+            <label><span>默认关注点</span><input v-model="draft.defaultFocus" disabled /></label>
+            <label><span>材料</span><input v-model="draft.materials" :disabled="formReadonly" /></label>
+            <div class="form-select-field">
+              <span class="form-select-label">课评模板</span>
+              <AdaptiveSelect v-model="draft.commentTemplate" :options="state.templates.comment.map((template) => template.name)" disabled />
+            </div>
+            <div class="form-select-field">
+              <span class="form-select-label">图片模板</span>
+              <AdaptiveSelect v-model="draft.imageTemplate" :options="state.templates.image.map((template) => template.name)" disabled />
+            </div>
+            <label class="wide"><span>教学目标</span><textarea v-model="draft.goal" rows="3" :disabled="formReadonly" /></label>
+            <label class="wide"><span>AI 参考材料和特殊话术</span><textarea v-model="draft.reference" rows="5" :disabled="formReadonly" /></label>
+          </div>
+        </section>
       </template>
 
       <template v-if="entity === 'externalLinks'">
-        <div class="form-grid">
-          <label>标题<input v-model="draft.title" :disabled="formReadonly" /></label>
-          <label>
-            状态
-            <AdaptiveSelect v-model="draft.status" :options="['启用', '停用']" :disabled="formReadonly" />
-          </label>
-          <label>平台<input :value="draft.platform || '通用链接'" disabled /></label>
-          <label class="wide">链接地址<input v-model="draft.url" :disabled="formReadonly" /></label>
-          <label class="wide">
-            适用课程
-            <AdaptiveSelect
-              v-model="draft.courseId"
-              :options="[{ label: '未绑定课程', value: null }, ...activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))]"
-              :disabled="formReadonly"
-            />
-          </label>
-          <label class="wide">备注<textarea v-model="draft.note" rows="4" :disabled="formReadonly" /></label>
-        </div>
+        <section class="master-form-section">
+          <strong>基础信息</strong>
+          <div class="form-grid">
+            <label><span>标题<RequiredMark /></span><input v-model="draft.title" placeholder="学习资源名称" :disabled="formReadonly" /></label>
+            <div class="form-select-field">
+              <span class="form-select-label">状态</span>
+              <AdaptiveSelect v-model="draft.status" :options="['启用', '停用']" :disabled="formReadonly" />
+            </div>
+            <label><span>平台</span><input :value="draft.platform || '通用链接'" disabled /></label>
+            <label class="wide"><span>链接地址<RequiredMark /></span><input v-model="draft.url" placeholder="https://..." :disabled="formReadonly" /></label>
+            <div class="form-select-field wide">
+              <span class="form-select-label">适用课程</span>
+              <AdaptiveSelect
+                v-model="draft.courseId"
+                :options="[{ label: '未绑定课程', value: null }, ...activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))]"
+                :disabled="formReadonly"
+              />
+            </div>
+            <label class="wide"><span>备注</span><textarea v-model="draft.note" rows="4" :disabled="formReadonly" /></label>
+          </div>
+        </section>
       </template>
-    </section>
-    </div>
+    </DirectoryDrawer>
   </section>
   <ClassLessonGenerationDialog
     v-if="showGenerationDialog && entity === 'classes'"
@@ -1299,31 +1395,122 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
     @close="showGenerationDialog = false"
     @generated="closeGenerationDialog"
   />
-  <div v-if="wecomGroupDialogOpen" class="directory-drawer-backdrop" @click.self="closeStudentWecomGroupDialog">
-    <section class="master-detail panel directory-drawer wecom-group-dialog" role="dialog" aria-modal="true">
-      <div class="section-head">
+  <!-- 手机端班级选人独立抽屉：避免表单内部嵌套滚动 -->
+  <div v-if="classStudentPickerOpen" class="drawer-backdrop student-picker-backdrop" @click.self="closeClassStudentPicker">
+    <section class="library-drawer student-picker-sheet" role="dialog" aria-modal="true" aria-label="选择班级学生">
+      <header class="drawer-head">
         <div>
-          <strong>{{ selected?.name }} 的家长群</strong>
+          <strong>选择学生</strong>
+          <small>已选 {{ selectedClassStudentCount }} 人 / 共 {{ classStudentCount }} 人</small>
         </div>
-        <button class="ghost icon-only" type="button" :disabled="wecomGroupLoading" @click="closeStudentWecomGroupDialog" aria-label="关闭" title="关闭"><AppIcon name="close" :size="16" /></button>
+        <button class="icon-button drawer-close" type="button" aria-label="关闭" @click="closeClassStudentPicker">
+          <AppIcon name="close" :size="17" />
+        </button>
+      </header>
+      <div class="student-picker-toolbar">
+        <div class="filter-search-box student-picker-search-box">
+          <AppIcon name="search" :size="15" class="filter-search-icon" />
+          <input
+            v-model="classStudentSearch"
+            type="text"
+            inputmode="search"
+            enterkeyhint="search"
+            placeholder="搜索姓名、昵称、家长电话或学号"
+          />
+          <button
+            v-if="classStudentSearch"
+            type="button"
+            class="filter-search-clear"
+            aria-label="清空搜索"
+            @click="classStudentSearch = ''"
+          >
+            <AppIcon name="close" :size="14" />
+          </button>
+        </div>
+        <div class="student-picker-filters">
+          <div class="student-picker-tabs" role="tablist" aria-label="筛选名单范围">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="classStudentFilterTab === 'all'"
+              :class="{ active: classStudentFilterTab === 'all' }"
+              @click="classStudentFilterTab = 'all'"
+            >
+              全部（{{ classStudentCount }}）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="classStudentFilterTab === 'selected'"
+              :class="{ active: classStudentFilterTab === 'selected' }"
+              @click="classStudentFilterTab = 'selected'"
+            >
+              已选（{{ selectedClassStudentCount }}）
+            </button>
+          </div>
+          <label class="member-unassigned-toggle">
+            <input v-model="classStudentOnlyUnassigned" type="checkbox" />
+            <span>只看未分班（{{ unassignedClassStudentCount }}）</span>
+          </label>
+        </div>
       </div>
-      <HintTip text="每次打开都会实时查询企业微信客户群。请选择已有客户群，系统不会按群名自动匹配学生。" />
-      <label class="wide">搜索群名、群主或群 ID<input v-model="wecomGroupQuery" placeholder="输入关键字筛选" /></label>
-      <div v-if="wecomGroupLoading" class="notice-box"><LoadingSpinner /></div>
-      <div v-else-if="!availableWecomGroups.length" class="notice-box">暂无可绑定的客户群，请检查企业微信权限和群状态</div>
-      <div v-else class="wecom-group-picker">
-        <label v-for="group in availableWecomGroups" :key="group.id" class="wecom-group-option">
-          <input v-model="selectedWecomGroupId" type="radio" name="wecom-customer-group" :value="group.id" />
-          <span>
-            <strong>{{ group.name }}</strong>
-            <small>群主：{{ group.ownerName || group.ownerUserid || '不可用' }} · {{ group.memberCount }} 人 · 同步于 {{ group.syncedAt ? new Date(group.syncedAt).toLocaleString('zh-CN', { hour12: false }) : '—' }}</small>
+      <div class="student-picker-list" role="group" aria-label="学生列表">
+        <label
+          v-for="student in visibleClassStudents"
+          :key="student.id"
+          class="student-picker-row"
+          :class="{ selected: draft.studentIds?.some((id) => sameId(id, student.id)) }"
+        >
+          <input
+            type="checkbox"
+            :checked="draft.studentIds?.some((id) => sameId(id, student.id))"
+            @change="toggleStudentInClass(student.id)"
+          />
+          <span class="student-picker-row-copy">
+            <strong>{{ student.name }}</strong>
+            <small>{{ student.status }} · {{ className(student.classId) }}</small>
           </span>
         </label>
+        <EmptyState v-if="!visibleClassStudents.length" icon="student" title="没有匹配的学生" description="换个关键词或切换筛选开关试试。" compact />
       </div>
-      <div class="button-pair">
-        <button class="ghost icon-only" type="button" @click="closeStudentWecomGroupDialog" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
-        <button class="primary" type="button" :disabled="!selectedWecomGroupId || !availableWecomGroups.some((group) => sameId(group.id, selectedWecomGroupId)) || wecomGroupLoading" @click="bindSelectedWecomGroup"><AppIcon name="link" :size="16" />绑定选中客户群</button>
-      </div>
+      <footer class="student-picker-footer">
+        <button class="ghost" type="button" :disabled="!selectedClassStudentCount" @click="clearAllClassStudents">清空</button>
+        <button class="primary student-picker-confirm" type="button" @click="closeClassStudentPicker">
+          确定（已选 {{ selectedClassStudentCount }} 人）
+        </button>
+      </footer>
     </section>
   </div>
+  <DirectoryDrawer
+    :open="wecomGroupDialogOpen"
+    :title="`${selected?.name || ''} 的家长群`"
+    :close-disabled="wecomGroupLoading"
+    drawer-class="master-detail wecom-group-dialog"
+    role="dialog"
+    aria-modal="true"
+    @close="closeStudentWecomGroupDialog"
+  >
+    <template #primary-actions>
+      <button class="ghost directory-drawer-cancel" type="button" @click="closeStudentWecomGroupDialog" aria-label="取消" title="取消">
+        <AppIcon name="close" :size="15" />
+        <span class="directory-drawer-cancel-label">取消</span>
+      </button>
+      <button class="primary" type="button" :disabled="!selectedWecomGroupId || !availableWecomGroups.some((group) => sameId(group.id, selectedWecomGroupId)) || wecomGroupLoading" @click="bindSelectedWecomGroup">
+        <AppIcon name="link" :size="16" />绑定选中客户群
+      </button>
+    </template>
+    <HintTip text="每次打开都会实时查询企业微信客户群。请选择已有客户群，系统不会按群名自动匹配学生。" />
+    <label class="wide">搜索群名、群主或群 ID<input v-model="wecomGroupQuery" placeholder="输入关键字筛选" /></label>
+    <div v-if="wecomGroupLoading" class="notice-box"><LoadingSpinner /></div>
+    <div v-else-if="!availableWecomGroups.length" class="notice-box">暂无可绑定的客户群，请检查企业微信权限和群状态</div>
+    <div v-else class="wecom-group-picker">
+      <label v-for="group in availableWecomGroups" :key="group.id" class="wecom-group-option">
+        <input v-model="selectedWecomGroupId" type="radio" name="wecom-customer-group" :value="group.id" />
+        <span>
+          <strong>{{ group.name }}</strong>
+          <small>群主：{{ group.ownerName || group.ownerUserid || '不可用' }} · {{ group.memberCount }} 人 · 同步于 {{ group.syncedAt ? new Date(group.syncedAt).toLocaleString('zh-CN', { hour12: false }) : '—' }}</small>
+        </span>
+      </label>
+    </div>
+  </DirectoryDrawer>
 </template>

@@ -18,6 +18,7 @@ const expandedFolders = ref(new Set())
 const previewOpen = ref(false)
 const previewTarget = ref(null)
 const previewError = ref('')
+let previewRequestId = 0
 const actionDialog = ref(null)
 const actionDialogInput = ref(null)
 const actionDialogBusy = ref(false)
@@ -185,22 +186,31 @@ const submitActionDialog = async () => {
   if (result === true) closeActionDialog()
 }
 const previewItem = async (item) => {
+  if (!item?.id) return
+  const requestId = ++previewRequestId
   previewTarget.value = item
   previewError.value = ''
+  props.state.coursewarePreview = null
   previewOpen.value = true
   const value = await props.state.previewCourseware?.(item)
+  if (requestId !== previewRequestId || !previewOpen.value) return
   if (!value) previewError.value = '课件预览准备失败，请检查服务后重试'
 }
 const closePreview = () => {
+  previewRequestId += 1
   previewOpen.value = false
   previewTarget.value = null
   previewError.value = ''
   props.state.coursewarePreview = null
 }
 const retryPreview = async () => {
-  if (!previewTarget.value) return
+  const target = previewTarget.value
+  if (!target?.id) return
+  const requestId = ++previewRequestId
   previewError.value = ''
-  const value = await props.state.previewCourseware?.(previewTarget.value)
+  props.state.coursewarePreview = null
+  const value = await props.state.previewCourseware?.(target)
+  if (requestId !== previewRequestId || !previewOpen.value) return
   if (!value) previewError.value = '课件预览准备失败，请检查服务后重试'
 }
 

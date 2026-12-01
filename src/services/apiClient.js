@@ -144,10 +144,49 @@ const resolveUrl = (path) => {
   return `${API_BASE_URL}/${String(path).replace(/^\//, '')}`
 }
 
-const parseResponseBody = async (response, responseType) => {
+const readBinaryResponse = async (response, responseType, onDownloadProgress) => {
+  if (typeof onDownloadProgress !== 'function' || !response.body?.getReader) {
+    return responseType === 'blob' ? response.blob() : response.arrayBuffer()
+  }
+
+  const total = Number(response.headers.get('content-length')) || 0
+  const reader = response.body.getReader()
+  const chunks = []
+  let loaded = 0
+  const report = () => {
+    try {
+      onDownloadProgress({ loaded, total, lengthComputable: total > 0 })
+    } catch {
+      // 下载进度展示不能影响内容读取。
+    }
+  }
+  report()
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (!value?.byteLength) continue
+    chunks.push(value)
+    loaded += value.byteLength
+    report()
+  }
+
+  if (responseType === 'arrayBuffer') {
+    const bytes = new Uint8Array(loaded)
+    let offset = 0
+    chunks.forEach((chunk) => {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    })
+    return bytes.buffer
+  }
+  return new Blob(chunks, { type: response.headers.get('content-type') || '' })
+}
+
+const parseResponseBody = async (response, responseType, onDownloadProgress) => {
   if (response.status === 204) return null
-  if (responseType === 'blob') return response.blob()
-  if (responseType === 'arrayBuffer') return response.arrayBuffer()
+  if (responseType === 'blob' || responseType === 'arrayBuffer') {
+    return readBinaryResponse(response, responseType, onDownloadProgress)
+  }
   const contentType = response.headers.get('content-type') || ''
   if (contentType.includes('application/json') || contentType.includes('+json')) {
     const text = await response.text()
@@ -335,7 +374,8 @@ export const request = async (path, options = {}, retry = true) => {
     idempotencyKey,
     signal,
     keepalive = false,
-    onUploadProgress
+    onUploadProgress,
+    onDownloadProgress
   } = options
   const url = resolveUrl(path)
   const upperMethod = String(method).toUpperCase()
@@ -389,7 +429,7 @@ export const request = async (path, options = {}, retry = true) => {
   }
   if (!response.ok) throw await errorFromResponse(response, url)
 
-  const payload = await parseResponseBody(response, responseType)
+  const payload = await parseResponseBody(response, responseType, onDownloadProgress)
   return responseType ? payload : unwrap(payload, response)
 }
 

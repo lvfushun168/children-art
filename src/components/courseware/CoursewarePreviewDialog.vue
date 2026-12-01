@@ -7,7 +7,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import JSZip from 'jszip'
 import 'pptx-vue-viewer/styles'
 import AppIcon from '../common/AppIcon.vue'
-import { api } from '../../services/api'
+import { fetchCoursewarePreviewContent } from '../../services/coursewarePreviewService'
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -29,6 +29,9 @@ const pptxViewer = ref(null)
 const pptxContent = ref(null)
 const pptxError = ref('')
 const pptxLoading = ref(false)
+const pptxDownloadLoaded = ref(0)
+const pptxDownloadTotal = ref(0)
+const pptxDownloadPercent = ref(0)
 const pptxPresentationReady = ref(false)
 const pptxPresentationRequested = ref(false)
 const officeFullscreen = ref(false)
@@ -48,10 +51,38 @@ let officeEditor = null
 let officeLoadedScriptUrl = ''
 let contentRequestId = 0
 let pptxRequestId = 0
+let pptxDownloadController = null
 let pptxPresentationResizeObserver = null
 let pptxMediaControlCleanups = []
 const officeContainerId = `courseware-office-${Math.random().toString(36).slice(2)}`
 const imageZoomPercent = computed(() => `${Math.round(imageZoom.value * 100)}%`)
+const formatPreviewBytes = (bytes) => {
+  const value = Math.max(0, Number(bytes) || 0)
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`
+  return `${Math.round(value)} B`
+}
+const pptxDownloadLabel = computed(() => {
+  if (pptxDownloadTotal.value > 0) {
+    return `正在下载课件 ${pptxDownloadPercent.value}%（${formatPreviewBytes(pptxDownloadLoaded.value)} / ${formatPreviewBytes(pptxDownloadTotal.value)}）`
+  }
+  return pptxDownloadLoaded.value > 0
+    ? `正在下载课件（${formatPreviewBytes(pptxDownloadLoaded.value)}）`
+    : '正在准备课件预览…'
+})
+
+const recordPreviewDialogLog = (event, details = {}) => {
+  const entry = { at: new Date().toISOString(), event: `dialog:${event}`, ...details }
+  try {
+    const previous = Array.isArray(globalThis.__childrenArtPreviewLogs)
+      ? globalThis.__childrenArtPreviewLogs
+      : []
+    globalThis.__childrenArtPreviewLogs = [...previous.slice(-99), entry]
+  } catch {
+    // 诊断日志不能影响预览渲染。
+  }
+  try { console.info('[courseware-preview-dialog]', event, details) } catch { /* 控制台不可用时忽略 */ }
+}
 
 const mode = computed(() => String(props.preview?.mode || '').toUpperCase())
 const office = computed(() => props.preview?.office || {})
@@ -138,6 +169,8 @@ const destroyOffice = () => {
 
 const destroyPptxViewer = () => {
   pptxRequestId += 1
+  pptxDownloadController?.abort()
+  pptxDownloadController = null
   pptxMediaControlCleanups.forEach((cleanup) => cleanup())
   pptxMediaControlCleanups = []
   pptxPresentationResizeObserver?.disconnect?.()
@@ -145,6 +178,9 @@ const destroyPptxViewer = () => {
   pptxViewer.value = null
   pptxContent.value = null
   pptxLoading.value = false
+  pptxDownloadLoaded.value = 0
+  pptxDownloadTotal.value = 0
+  pptxDownloadPercent.value = 0
   pptxPresentationReady.value = false
   pptxPresentationRequested.value = false
 }
@@ -182,7 +218,7 @@ const loadContent = async () => {
   const requestId = contentRequestId
   contentLoading.value = true
   try {
-    const blob = await api.courseware.previewContent(props.preview.item.id)
+    const blob = await fetchCoursewarePreviewContent(props.preview.item.id, { previewUrl: props.preview.previewUrl })
     if (requestId !== contentRequestId) return
     contentUrl.value = URL.createObjectURL(blob)
   } catch (error) {
@@ -246,8 +282,14 @@ const loadOfficeScript = () => new Promise((resolve, reject) => {
   document.head.appendChild(script)
 })
 
-const normalizePptxForPreview = async (blob) => {
+const normalizePptxForPreview = async (blob, traceId) => {
+  recordPreviewDialogLog('pptx-normalize-start', {
+    traceId,
+    blobSize: Number(blob?.size || 0),
+    contentType: String(blob?.type || '')
+  })
   const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+  recordPreviewDialogLog('pptx-zip-loaded', { traceId, fileCount: Object.keys(zip.files || {}).length })
   let changed = false
   const presentationProperties = zip.file('ppt/presProps.xml')
   if (presentationProperties) {
@@ -274,8 +316,12 @@ const normalizePptxForPreview = async (blob) => {
     changed = true
   }
 
-  if (!changed) return blob
+  if (!changed) {
+    recordPreviewDialogLog('pptx-normalize-skipped', { traceId })
+    return blob
+  }
   const normalizedBytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })
+  recordPreviewDialogLog('pptx-normalize-complete', { traceId, blobSize: normalizedBytes.byteLength })
   return new Blob([normalizedBytes], { type: blob.type || 'application/vnd.openxmlformats-officedocument.presentationml.presentation' })
 }
 
@@ -581,22 +627,65 @@ const enterPptxPresentation = async () => {
 const openPptxViewer = async () => {
   if (!usesPptxViewer.value || !props.preview) return
   const requestId = ++pptxRequestId
+  const traceId = `dialog-${Date.now().toString(36)}-${requestId.toString(36)}`
+  recordPreviewDialogLog('pptx-load-start', {
+    traceId,
+    requestId,
+    itemId: String(props.preview.item?.id || ''),
+    fileName: String(pptxFileName.value || '')
+  })
   pptxError.value = ''
   pptxLoading.value = true
+  pptxDownloadLoaded.value = 0
+  pptxDownloadTotal.value = 0
+  pptxDownloadPercent.value = 0
   pptxContent.value = null
   pptxPresentationReady.value = false
   pptxPresentationRequested.value = false
+  const downloadController = typeof AbortController === 'function' ? new AbortController() : null
+  pptxDownloadController = downloadController
   try {
-    const blob = await api.courseware.previewContent(props.preview.item.id)
+    const blob = await fetchCoursewarePreviewContent(props.preview.item.id, {
+      previewUrl: props.preview.previewUrl,
+      signal: downloadController?.signal,
+      onDownloadProgress: ({ loaded = 0, total = 0 }) => {
+        if (requestId !== pptxRequestId) return
+        pptxDownloadLoaded.value = Math.max(0, Number(loaded) || 0)
+        pptxDownloadTotal.value = Math.max(0, Number(total) || 0)
+        pptxDownloadPercent.value = pptxDownloadTotal.value > 0
+          ? Math.min(100, Math.round((pptxDownloadLoaded.value / pptxDownloadTotal.value) * 100))
+          : 0
+      }
+    })
     if (requestId !== pptxRequestId) return
-    const normalizedBlob = await normalizePptxForPreview(blob)
+    recordPreviewDialogLog('pptx-download-complete', {
+      traceId,
+      requestId,
+      blobSize: Number(blob?.size || 0),
+      contentType: String(blob?.type || '')
+    })
+    const normalizedBlob = await normalizePptxForPreview(blob, traceId)
     if (requestId !== pptxRequestId) return
     pptxContent.value = new Uint8Array(await normalizedBlob.arrayBuffer())
+    recordPreviewDialogLog('pptx-content-ready', {
+      traceId,
+      requestId,
+      contentSize: pptxContent.value.byteLength
+    })
   } catch (error) {
+    recordPreviewDialogLog('pptx-load-error', {
+      traceId,
+      requestId,
+      currentRequest: requestId === pptxRequestId,
+      name: String(error?.name || ''),
+      message: String(error?.message || error || '')
+    })
     if (requestId === pptxRequestId) {
       pptxError.value = error?.message || 'PPTX 预览加载失败，请重试'
       pptxLoading.value = false
     }
+  } finally {
+    if (pptxDownloadController === downloadController) pptxDownloadController = null
   }
 }
 
@@ -738,7 +827,13 @@ useBackLayer(() => true, () => emit('close'))
               @active-slide-change="handlePptxSlideChange"
               @mode-change="handlePptxModeChange"
             />
-            <div v-if="pptxLoading" class="office-overlay preview-state"><LoadingSpinner /></div>
+            <div v-if="pptxLoading" class="office-overlay preview-state pptx-download-state">
+              <LoadingSpinner />
+              <strong>{{ pptxDownloadLabel }}</strong>
+              <div v-if="pptxDownloadTotal > 0" class="pptx-download-progress" role="progressbar" :aria-valuenow="pptxDownloadPercent" aria-valuemin="0" aria-valuemax="100">
+                <span :style="{ width: `${pptxDownloadPercent}%` }"></span>
+              </div>
+            </div>
             <div v-else-if="pptxError" class="office-overlay preview-error">
               <strong>{{ pptxError }}</strong>
               <button type="button" class="primary" @click="loadPreview"><AppIcon name="retry" :size="15" />重新加载</button>
@@ -829,6 +924,10 @@ useBackLayer(() => true, () => emit('close'))
 .office-preview:fullscreen .office-host { flex: 1; }
 .office-preview:fullscreen .pptx-courseware-viewer { flex: 1; }
 .office-overlay { position: absolute; inset: 0; background: color-mix(in srgb, var(--color-surface-muted) 92%, transparent); }
+.pptx-download-state { align-content: center; }
+.pptx-download-state strong { color: var(--color-text); font-size: 13px; font-weight: 600; }
+.pptx-download-progress { width: min(360px, 72%); height: 7px; overflow: hidden; border-radius: 999px; background: var(--color-border-soft); }
+.pptx-download-progress span { display: block; height: 100%; border-radius: inherit; background: var(--color-primary); transition: width 120ms ease; }
 .preview-state, .preview-error { display: grid; place-items: center; gap: 14px; padding: 32px; color: var(--color-muted); text-align: center; }
 .preview-error strong { color: var(--color-status-danger-text); }
 .preview-foot { justify-content: flex-end; border-top: 1px solid var(--color-border-soft); border-bottom: 0; color: var(--color-muted); font-size: 12px; }

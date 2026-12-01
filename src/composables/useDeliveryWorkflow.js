@@ -313,6 +313,7 @@ export function useDeliveryWorkflow() {
   const coursewareLoading = reactive({ folders: false, items: false, mutation: false })
   const coursewareError = ref('')
   const coursewarePreview = ref(null)
+  let coursewarePreviewRequestId = 0
   const shellSummary = reactive({ pendingLessons: 0, openTodos: 0, importIssues: 0, cloudArchiveFailures: 0, pendingQualityReviews: 0, pendingParentTouches: 0 })
   const shellPages = reactive({
     lessons: { page: 1, pageSize: 20, total: 0 },
@@ -5343,7 +5344,8 @@ export function useDeliveryWorkflow() {
     if (!isLoggedIn.value) return null
     const scopeGeneration = campusScopeGeneration
     try {
-      const value = mapTeacher(await api.master.currentTeacher())
+      const teacher = await api.master.currentTeacher()
+      const value = teacher ? mapTeacher(teacher) : null
       if (scopeGeneration !== campusScopeGeneration) return null
       currentTeacherProfile.value = value
       return value
@@ -5687,6 +5689,7 @@ export function useDeliveryWorkflow() {
     Object.keys(coursewareFolderChildren).forEach((key) => delete coursewareFolderChildren[key])
     replaceReactive(coursewareItems)
     coursewareCurrentFolderId.value = null
+    coursewarePreviewRequestId += 1
     coursewarePreview.value = null
     coursewareError.value = ''
     Object.assign(coursewareLoading, { folders: false, items: false, mutation: false })
@@ -6343,8 +6346,10 @@ export function useDeliveryWorkflow() {
 
   const remotePreviewCourseware = async (item) => {
     if (!item?.id) return null
+    const requestId = ++coursewarePreviewRequestId
+    coursewarePreview.value = null
     const value = await runRemote('正在准备课件预览...', () => api.courseware.preview(item.id))
-    if (!value) return null
+    if (!value || requestId !== coursewarePreviewRequestId) return null
     coursewarePreview.value = mapCoursewarePreview(value)
     return coursewarePreview.value
   }

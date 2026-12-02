@@ -34,6 +34,7 @@ import {
   mapCoursewareItem,
   mapCoursewarePreview,
   mapCourse,
+  mapCourseCategory,
   mapExternalLink,
   mapExtraArtwork,
   mapExtraTask,
@@ -74,6 +75,7 @@ import {
   isLessonClosed,
   lessonArchiveGuard,
   parentTouchHistoryFor,
+  resolveTeacherEffectDefaultTitle,
   studentDeliveryReadiness
 } from '../services/lessonWorkflow.js'
 import {
@@ -190,6 +192,7 @@ export function useDeliveryWorkflow() {
   const teachers = reactive([])
   const students = reactive([])
   const classes = reactive([])
+  const courseCategories = reactive([])
   const courses = reactive([])
   const scheduleLessons = reactive([])
   const templates = reactive({ image: [], comment: [] })
@@ -264,7 +267,13 @@ export function useDeliveryWorkflow() {
   const identityRoles = reactive([])
   const identityPermissions = reactive([])
   const currentTeacherProfile = ref(null)
-  const masterArchiveState = reactive({ teachers: 'ACTIVE', students: 'ACTIVE', classes: 'ACTIVE', courses: 'ACTIVE' })
+  const masterArchiveState = reactive({
+    teachers: 'ACTIVE',
+    students: 'ACTIVE',
+    classes: 'ACTIVE',
+    courseCategories: 'ACTIVE',
+    courses: 'ACTIVE'
+  })
   const teacherSourceMappings = reactive([])
   const identityUserPage = reactive({ page: 1, pageSize: 20, total: 0 })
   const identityUserQuery = ref('')
@@ -333,6 +342,7 @@ export function useDeliveryWorkflow() {
     teachers: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
     students: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
     classes: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
+    courseCategories: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
     courses: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
     externalLinks: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
     extraTasks: { items: [], page: 1, pageSize: 20, total: 0, filters: {} },
@@ -798,6 +808,7 @@ export function useDeliveryWorkflow() {
       supervision: ['quality.read', 'quality.review'],
       students: ['masterdata.read'],
       classes: ['masterdata.read'],
+      courseCategories: ['masterdata.read'],
       teachers: ['masterdata.read'],
       externalLinks: ['masterdata.read'],
       courses: ['masterdata.read'],
@@ -824,11 +835,16 @@ export function useDeliveryWorkflow() {
       scheduleLessons.find((lesson) => sameId(lesson.id, activeTaskId.value)) ||
       (sameId(selectedTaskSnapshot.value?.id, activeTaskId.value) ? selectedTaskSnapshot.value : null)
     return selected || visibleTasks.value[0] || {
-      id: null, classId: null, className: '', courseId: null, courseTitle: '', topic: '', teacherId: null, teacher: '', date: '', dateValue: '', time: '', lessonType: '其他', status: '待处理', version: 0, wheatStatus: '待确认'
+      id: null, classId: null, className: '', courseCategoryId: null, courseCategoryName: '', courseId: null, courseTitle: '', topic: '', teacherId: null, teacher: '', date: '', dateValue: '', time: '', lessonType: '其他', status: '待处理', version: 0, wheatStatus: '待确认'
     }
   })
   const activeClass = computed(() => classes.find((item) => sameId(item.id, activeTask.value?.classId)) || { id: activeTask.value?.classId || null, name: activeTask.value?.className || '未选择班级', studentIds: [], time: '' })
-  const activeCourse = computed(() => courses.find((item) => sameId(item.id, activeTask.value?.courseId)) || { id: activeTask.value?.courseId || null, title: activeTask.value?.courseTitle || '待配置', materials: '', defaultFocus: '' })
+  const activeCourse = computed(() => courses.find((item) => sameId(item.id, activeTask.value?.courseId)) || {
+    id: activeTask.value?.courseId || null,
+    title: activeTask.value?.courseTitle || activeTask.value?.topic || activeTask.value?.courseCategoryName || '本节课程',
+    materials: '',
+    defaultFocus: ''
+  })
   const activeSessionStudent = computed(() => sessionStudents.value.find((item) => sameId(item.studentId, activeStudentId.value)))
   const sessionStudentFor = (studentId = activeStudentId.value) => sessionStudents.value.find((item) => sameId(item.studentId, studentId))
   const artworksForRow = (row) => Array.isArray(row?.artworks) ? row.artworks : []
@@ -1066,7 +1082,7 @@ export function useDeliveryWorkflow() {
         classType: klass?.classType || '固定班',
         teacher: task.teacher,
         teacherArchived: Boolean(task.teacherArchived),
-        course: course?.title || task.courseTitle || task.course || '课程主题',
+        course: course?.title || task.courseTitle || task.topic || task.course || task.courseCategoryName || '课程主题',
         courseArchived: Boolean(task.courseArchived || course?.archived),
         lessonType: task.lessonType,
         status: task.status,
@@ -1778,6 +1794,13 @@ export function useDeliveryWorkflow() {
 
   const nowText = () => new Date().toLocaleString('zh-CN', { hour12: false })
   const nextId = (collection) => Math.max(0, ...collection.map((item) => item.id || 0)) + 1
+  // 按创建时间倒序插入内存列表顶部（若同 ID 已存在则原地更新），保持与后端 created_at DESC 一致。
+  const prependOrReplaceRecord = (collection, record) => {
+    if (!Array.isArray(collection) || !record) return
+    const index = collection.findIndex((item) => sameId(item?.id, record?.id))
+    if (index >= 0) collection.splice(index, 1, record)
+    else collection.unshift(record)
+  }
   const addStatusLog = (objectType, objectId, before, after, reason, source = '工作台', lessonId = activeTask.value?.id || null) => {
     statusChangeLogs.unshift({
       id: nextId(statusChangeLogs),
@@ -2777,7 +2800,9 @@ export function useDeliveryWorkflow() {
       dateValue: payload.dateValue || '2026-06-21',
       time: payload.time || '17:40',
       classId: klass?.id || classes[0]?.id,
-      courseId: course?.id || courses[0]?.id,
+      courseCategoryId: payload.courseCategoryId || klass?.courseCategoryId || null,
+      courseCategoryName: payload.courseCategoryName || klass?.courseCategoryName || '',
+      courseId: course?.id || null,
       teacher: teacher?.name || klass?.teacher || '待配置',
       lessonType: payload.lessonType || '收费课',
       status: payload.status || '待处理',
@@ -2807,7 +2832,7 @@ export function useDeliveryWorkflow() {
       works: payload.works || 0,
       highlights: payload.highlights || 0
     }
-    students.push(student)
+    prependOrReplaceRecord(students, student)
     const klass = classes.find((item) => item.id === student.classId)
     if (klass && !klass.studentIds.includes(student.id)) klass.studentIds.push(student.id)
     return student
@@ -2875,6 +2900,7 @@ export function useDeliveryWorkflow() {
 
   const addClass = (payload) => {
     const teacher = teachers.find((item) => item.id === Number(payload.teacherId))
+    const category = courseCategories.find((item) => item.id === Number(payload.courseCategoryId))
     const klass = {
       id: nextId(classes),
       name: payload.name || '新班级',
@@ -2884,9 +2910,11 @@ export function useDeliveryWorkflow() {
       teacher: teacher?.name || payload.teacher || '待配置',
       status: payload.status || '筹备中',
       studentIds: payload.studentIds || [],
-      courseId: Number(payload.courseId) || courses[0]?.id
+      courseCategoryId: payload.courseCategoryId ? (Number(payload.courseCategoryId) || payload.courseCategoryId) : (courseCategories[0]?.id ?? null),
+      courseCategoryName: category?.name || payload.courseCategoryName || '',
+      courseId: payload.courseId ? Number(payload.courseId) || payload.courseId : null
     }
-    classes.push(klass)
+    prependOrReplaceRecord(classes, klass)
     return klass
   }
 
@@ -2894,12 +2922,18 @@ export function useDeliveryWorkflow() {
     const klass = classes.find((item) => item.id === id)
     if (!klass) return null
     const teacher = teachers.find((item) => item.id === Number(payload.teacherId))
+    const nextCategoryId = Object.prototype.hasOwnProperty.call(payload || {}, 'courseCategoryId')
+      ? (payload.courseCategoryId || null)
+      : klass.courseCategoryId
+    const category = courseCategories.find((item) => String(item.id) === String(nextCategoryId))
     const { group: _legacyGroup, ...classPayload } = payload || {}
     Object.assign(klass, {
       ...classPayload,
       teacherId: Number(payload.teacherId) || klass.teacherId,
       teacher: teacher?.name || klass.teacher,
-      courseId: Number(payload.courseId) || klass.courseId,
+      courseCategoryId: nextCategoryId,
+      courseCategoryName: category?.name || klass.courseCategoryName || '',
+      courseId: null,
       studentIds: payload.studentIds || klass.studentIds
     })
     delete klass.group
@@ -2922,7 +2956,7 @@ export function useDeliveryWorkflow() {
       imageTemplate: payload.imageTemplate || templates.image[0]?.name,
       onlineLinks: payload.onlineLinks || []
     }
-    courses.push(course)
+    prependOrReplaceRecord(courses, course)
     return course
   }
 
@@ -2943,7 +2977,7 @@ export function useDeliveryWorkflow() {
       courseIds: payload.courseIds || [],
       status: payload.status || '启用'
     }
-    externalLinks.push(link)
+    prependOrReplaceRecord(externalLinks, link)
     return link
   }
 
@@ -2965,7 +2999,7 @@ export function useDeliveryWorkflow() {
       status: payload.status || '启用',
       classes: []
     }
-    teachers.push(teacher)
+    prependOrReplaceRecord(teachers, teacher)
     return teacher
   }
 
@@ -2985,8 +3019,8 @@ export function useDeliveryWorkflow() {
       }
       if (row.type === 'class') {
         const teacher = teachers.find((item) => item.name === row.teacher)
-        const course = courses.find((item) => item.title === row.course)
-        addClass({ name: row.name, teacherId: teacher?.id, time: row.time, courseId: course?.id, status: '筹备中' })
+        const category = courseCategories.find((item) => item.name === (row.courseCategoryName || row.course))
+        addClass({ name: row.name, teacherId: teacher?.id, time: row.time, courseCategoryId: category?.id, status: '筹备中' })
       }
     })
     importBatches.unshift({
@@ -3016,7 +3050,7 @@ export function useDeliveryWorkflow() {
       prompt: { model: '学生记录 + 课程参考 + 模板规则', scene: 'feedback', systemPrompt: '', userPrompt: '', temperature: 0.7, maxTokens: 220, status: '启用' }
     }
     const template = { name: payload.name || '新模板', ...defaults[type], ...payload }
-    templates[type].push(template)
+    templates[type].unshift(template)
     return template
   }
 
@@ -3951,12 +3985,11 @@ export function useDeliveryWorkflow() {
   const providerTypeCatalog = computed(() => providerCatalog)
 
   const defaultTeacherEffectTitle = (lesson = {}) => {
-    const date = lesson.dateValue || lesson.date || ''
-    const className = lesson.className || '未命名班级'
-    const course = lesson.course || lesson.courseTitle || '未命名课程'
-    const teacher = lesson.teacher || lesson.teacherName || '未命名老师'
-    const time = lesson.time || lesson.startTime || ''
-    return `${date}《${className}--${course}》${teacher}${time ? ` ${time}` : ''}`.trim()
+    const selectedCourse = courses.find((item) => sameId(item.id, lesson.courseId))
+    return resolveTeacherEffectDefaultTitle({
+      lesson,
+      courseTitle: selectedCourse?.title || ''
+    })
   }
 
   const createTeacherEffectPlaceholder = (lesson) => ({
@@ -4978,7 +5011,8 @@ export function useDeliveryWorkflow() {
     if (campus) Object.assign(school, { campus: campus.name, address: campus.address || '' })
   }
 
-  const lessonForInboxId = (lessonId) => [...inboxLessons, ...tasks, ...scheduleLessons]
+  const lessonForInboxId = (lessonId) => [...inboxLessons, ...tasks, ...scheduleLessons, selectedTaskSnapshot.value]
+    .filter(Boolean)
     .find((lesson) => sameId(lesson.id, lessonId)) || null
 
   const decorateTouchTask = (value, lessonOverride = null) => {
@@ -5135,17 +5169,18 @@ export function useDeliveryWorkflow() {
     return load
   }
 
-  const masterCollectionFor = (entity) => ({ teachers, students, classes, courses }[entity] || null)
+  const masterCollectionFor = (entity) => ({ teachers, students, classes, courseCategories, courses }[entity] || null)
   const masterRecordFor = (entity, recordId) => {
     const collectionRecord = masterCollectionFor(entity)?.find((item) => sameId(item.id, recordId))
     if (collectionRecord) return collectionRecord
     return directoryPages[entity]?.items?.find((item) => sameId(item.id, recordId)) || null
   }
-  const masterMapperFor = (entity) => ({ teachers: mapTeacher, students: mapStudent, classes: mapClass, courses: mapCourse }[entity] || null)
+  const masterMapperFor = (entity) => ({ teachers: mapTeacher, students: mapStudent, classes: mapClass, courseCategories: mapCourseCategory, courses: mapCourse }[entity] || null)
   const masterApiFor = (entity) => ({
     teachers: api.master.teachers,
     students: api.master.students,
     classes: api.master.classes,
+    courseCategories: api.master.courseCategories,
     courses: api.master.courses
   }[entity] || null)
 
@@ -5190,6 +5225,7 @@ export function useDeliveryWorkflow() {
     teachers: (params) => api.master.teachers(params),
     students: (params) => api.master.students(params),
     classes: (params) => api.master.classes(params),
+    courseCategories: (params) => api.master.courseCategories(params),
     courses: (params) => api.master.courses(params),
     externalLinks: (params) => api.master.externalLinks(params),
     extraTasks: (params) => api.m6.extraTasks(params),
@@ -5201,6 +5237,7 @@ export function useDeliveryWorkflow() {
     teachers: mapTeacher,
     students: mapStudent,
     classes: mapClass,
+    courseCategories: mapCourseCategory,
     courses: mapCourse,
     externalLinks: mapExternalLink,
     extraTasks: mapExtraTask,
@@ -5289,6 +5326,7 @@ export function useDeliveryWorkflow() {
       if (key === 'teachers') return mapTeacher(await api.master.teacher(value.id))
       if (key === 'students') return mapStudent(await api.master.student(value.id))
       if (key === 'classes') return mapClass(await api.master.class(value.id))
+      if (key === 'courseCategories') return mapCourseCategory(await api.master.courseCategory(value.id))
       if (key === 'courses') return mapCourse(await api.master.course(value.id))
       if (key === 'externalLinks') return mapExternalLink(await api.master.externalLink(value.id))
       if (key === 'extraTasks') return mapExtraTask(await api.m6.extraTask(value.id))
@@ -5522,20 +5560,24 @@ export function useDeliveryWorkflow() {
             break
           }
           case 'schedule': {
-            const [teacherPage, classPage, coursePage] = await Promise.all([
+            const [teacherPage, classPage, categoryPage, coursePage] = await Promise.all([
               api.master.teachers({ page: 1, pageSize: 200, archiveState: 'ACTIVE' }),
               api.master.classes({ page: 1, pageSize: 200, archiveState: 'ACTIVE' }),
+              api.master.courseCategories({ page: 1, pageSize: 200, archiveState: 'ACTIVE' }),
               api.master.courses({ page: 1, pageSize: 200, archiveState: 'ACTIVE' })
             ])
             const mappedTeachers = mapPage(teacherPage, mapTeacher)
             const mappedClasses = mapPage(classPage, mapClass)
+            const mappedCategories = mapPage(categoryPage, mapCourseCategory)
             const mappedCourses = mapPage(coursePage, mapCourse)
             if (scopeGeneration !== campusScopeGeneration) return null
             replaceReactive(teachers, mappedTeachers.items)
             replaceReactive(classes, mappedClasses.items)
+            replaceReactive(courseCategories, mappedCategories.items)
             replaceReactive(courses, mappedCourses.items)
             updateListPageMeta('teachers', mappedTeachers)
             updateListPageMeta('classes', mappedClasses)
+            updateListPageMeta('courseCategories', mappedCategories)
             updateListPageMeta('courses', mappedCourses)
             await loadCurrentTeacherProfile()
             break
@@ -5543,6 +5585,7 @@ export function useDeliveryWorkflow() {
           case 'teachers': await loadDirectoryPage('teachers', { page: 1, pageSize: 20, archiveState: masterArchiveState.teachers }); break
           case 'students': await loadDirectoryPage('students', { page: 1, pageSize: 20, archiveState: masterArchiveState.students }); break
           case 'classes': await loadDirectoryPage('classes', { page: 1, pageSize: 20, archiveState: masterArchiveState.classes }); break
+          case 'courseCategories': await loadDirectoryPage('courseCategories', { page: 1, pageSize: 20, archiveState: masterArchiveState.courseCategories }); break
           case 'courses': await loadDirectoryPage('courses', { page: 1, pageSize: 20, archiveState: masterArchiveState.courses }); break
           case 'courseware': await loadCoursewareFolders(null, { force }); break
           case 'externalLinks': await loadDirectoryPage('externalLinks', { page: 1, pageSize: 20 }); break
@@ -5658,7 +5701,7 @@ export function useDeliveryWorkflow() {
     portfolioStudioRef?.clearPortfolioSession?.()
 
     ;[
-      teachers, students, classes, courses, scheduleLessons, tasks, inboxLessons,
+      teachers, students, classes, courseCategories, courses, scheduleLessons, tasks, inboxLessons,
       archiveRecords, communicationRecords, extraTaskArchives, extraTaskWorks,
       externalLinks, wheatTraces, todos, cloudArchiveTodos, pendingReviewQueue,
       importBatches, importPreviewRows, qualityReviews, terms, supervisionDashboard,
@@ -5697,7 +5740,7 @@ export function useDeliveryWorkflow() {
     replaceReactive(identityUsers)
     replaceReactive(teacherSourceMappings)
     currentTeacherProfile.value = null
-    Object.assign(masterArchiveState, { teachers: 'ACTIVE', students: 'ACTIVE', classes: 'ACTIVE', courses: 'ACTIVE' })
+    Object.assign(masterArchiveState, { teachers: 'ACTIVE', students: 'ACTIVE', classes: 'ACTIVE', courseCategories: 'ACTIVE', courses: 'ACTIVE' })
     Object.assign(identityUserPage, { page: 1, total: 0 })
     identityUserQuery.value = ''
     identityUserStatus.value = ''
@@ -5899,6 +5942,7 @@ export function useDeliveryWorkflow() {
     replaceReactive(teachers)
     replaceReactive(students)
     replaceReactive(classes)
+    replaceReactive(courseCategories)
     replaceReactive(courses)
     replaceReactive(scheduleLessons)
     replaceReactive(tasks)
@@ -5924,7 +5968,7 @@ export function useDeliveryWorkflow() {
     replaceReactive(identityPermissions)
     replaceReactive(teacherSourceMappings)
     currentTeacherProfile.value = null
-    Object.assign(masterArchiveState, { teachers: 'ACTIVE', students: 'ACTIVE', classes: 'ACTIVE', courses: 'ACTIVE' })
+    Object.assign(masterArchiveState, { teachers: 'ACTIVE', students: 'ACTIVE', classes: 'ACTIVE', courseCategories: 'ACTIVE', courses: 'ACTIVE' })
     Object.assign(identityUserPage, { page: 1, pageSize: 20, total: 0 })
     identityUserQuery.value = ''
     identityUserStatus.value = ''
@@ -7669,14 +7713,14 @@ export function useDeliveryWorkflow() {
     expiresAt: new Date(Date.now() + Math.max(1, Number(displayConfig.value.expiresInDays) || 30) * 24 * 60 * 60 * 1000).toISOString(),
     lesson: (() => {
       const lesson = clone(activeTask.value)
-      ;['id', 'classId', 'teacherId', 'courseId', 'sourceBatchId'].forEach((key) => {
+      ;['id', 'classId', 'teacherId', 'courseCategoryId', 'courseId', 'sourceBatchId'].forEach((key) => {
         if (lesson[key] !== null && lesson[key] !== undefined) lesson[key] = String(lesson[key])
       })
       return lesson
     })(),
     class: (() => {
       const klass = clone(activeClass.value)
-      ;['id', 'classTypeId', 'teacherId', 'courseId'].forEach((key) => {
+      ;['id', 'classTypeId', 'teacherId', 'courseCategoryId'].forEach((key) => {
         if (klass[key] !== null && klass[key] !== undefined) klass[key] = String(klass[key])
       })
       klass.studentIds = (klass.studentIds || []).map(String)
@@ -8976,6 +9020,7 @@ export function useDeliveryWorkflow() {
       temporary: Boolean(payload.temporary),
       classId: payload.temporary ? undefined : (payload.classId ? String(payload.classId) : undefined),
       teacherId: payload.teacherId ? String(payload.teacherId) : undefined,
+      courseCategoryId: payload.courseCategoryId ? String(payload.courseCategoryId) : undefined,
       courseId: payload.courseId ? String(payload.courseId) : undefined,
       dateValue: payload.dateValue,
       startTime: String(payload.startTime || '').slice(0, 5),
@@ -9023,9 +9068,21 @@ export function useDeliveryWorkflow() {
       notify('数据已变化，请刷新后重试')
       return null
     }
+    // 显式区分"未传字段沿用原值"和"主动清空关联课程/课程资料"
+    const hasCourseCategory = Object.prototype.hasOwnProperty.call(payload, 'courseCategoryId')
+    const hasCourse = Object.prototype.hasOwnProperty.call(payload, 'courseId')
+    const nextCourseCategoryId = hasCourseCategory
+      ? (payload.courseCategoryId ? String(payload.courseCategoryId) : undefined)
+      : (current.courseCategoryId ? String(current.courseCategoryId) : undefined)
+    const nextCourseId = hasCourse
+      ? (payload.courseId ? String(payload.courseId) : undefined)
+      : (current.courseId ? String(current.courseId) : undefined)
     const result = await runRemote('正在保存课次...', () => api.lessons.update(current.id, {
-      teacherId: payload.teacherId ? String(payload.teacherId) : String(current.teacherId),
-      courseId: payload.courseId ? String(payload.courseId) : String(current.courseId),
+      teacherId: payload.teacherId ? String(payload.teacherId) : (current.teacherId ? String(current.teacherId) : undefined),
+      courseCategoryId: nextCourseCategoryId,
+      clearCourseCategory: Boolean(payload.clearCourseCategory || (hasCourseCategory && !payload.courseCategoryId)),
+      courseId: nextCourseId,
+      clearCourse: Boolean(payload.clearCourse || (hasCourse && !payload.courseId)),
       dateValue: payload.dateValue || current.dateValue,
       startTime: String(payload.startTime || current.startTime || current.time || '').slice(0, 5),
       endTime: payload.endTime ? String(payload.endTime).slice(0, 5) : undefined,
@@ -9115,7 +9172,7 @@ export function useDeliveryWorkflow() {
       const saved = await api.master.updateClass(klass.id, {
         classTypeId: klass.classTypeId ? String(klass.classTypeId) : undefined,
         teacherId: klass.teacherId ? String(klass.teacherId) : undefined,
-        courseId: klass.courseId ? String(klass.courseId) : undefined,
+        courseCategoryId: klass.courseCategoryId ? String(klass.courseCategoryId) : undefined,
         name: klass.name,
         status: apiClassStatus(klass.status),
         studentIds: nextStudentIds,
@@ -9149,7 +9206,7 @@ export function useDeliveryWorkflow() {
       return student
     }, '', () => Promise.all([invalidateResource('students'), invalidateResource('classes')]))
     if (!result) return null
-    students.push(result)
+    prependOrReplaceRecord(students, result)
     return result
   }
 
@@ -9325,7 +9382,7 @@ export function useDeliveryWorkflow() {
   const remoteAddClass = async (payload) => {
     const result = await runRemote('正在创建班级...', () => api.master.createClass({
       classTypeId: payload.classTypeId ? String(payload.classTypeId) : undefined, teacherId: payload.teacherId ? String(payload.teacherId) : undefined,
-      courseId: payload.courseId ? String(payload.courseId) : undefined, name: payload.name,
+      courseCategoryId: payload.courseCategoryId ? String(payload.courseCategoryId) : undefined, name: payload.name,
       status: apiClassStatus(payload.status), studentIds: (payload.studentIds || []).map(String),
       scheduleSlots: (payload.scheduleSlots || []).map((slot) => ({
         id: slot.id ? String(slot.id) : undefined, weekday: Number(slot.weekday), startTime: slot.startTime || undefined,
@@ -9334,7 +9391,7 @@ export function useDeliveryWorkflow() {
     }), '', () => invalidateResource('classes'))
     if (!result) return null
     const klass = mapClass(result)
-    classes.push(klass)
+    prependOrReplaceRecord(classes, klass)
     return klass
   }
 
@@ -9346,7 +9403,7 @@ export function useDeliveryWorkflow() {
     }
     const result = await runRemote('正在保存班级...', () => api.master.updateClass(classId, {
       classTypeId: payload.classTypeId ? String(payload.classTypeId) : undefined, teacherId: payload.teacherId ? String(payload.teacherId) : undefined,
-      courseId: payload.courseId ? String(payload.courseId) : undefined, name: payload.name,
+      courseCategoryId: payload.courseCategoryId ? String(payload.courseCategoryId) : undefined, name: payload.name,
       status: apiClassStatus(payload.status), studentIds: (payload.studentIds || []).map(String), version: current?.version || 0,
       scheduleSlots: (payload.scheduleSlots || []).map((slot) => ({
         id: slot.id ? String(slot.id) : undefined, weekday: Number(slot.weekday), startTime: slot.startTime || undefined,
@@ -9383,11 +9440,43 @@ export function useDeliveryWorkflow() {
     return result
   }
 
+  // 新增班级关联课程类别（课包）
+  const remoteAddCourseCategory = async (payload) => {
+    const result = await runRemote('正在创建关联课程...', () => api.master.createCourseCategory({
+      name: String(payload?.name || '').trim()
+    }), '', () => invalidateResource('courseCategories'))
+    if (!result) return null
+    const category = mapCourseCategory(result)
+    prependOrReplaceRecord(courseCategories, category)
+    return category
+  }
+
+  // 编辑班级关联课程类别（课包）
+  const remoteUpdateCourseCategory = async (categoryId, payload) => {
+    const current = masterRecordFor('courseCategories', categoryId)
+    if (!current) {
+      notify('数据已变化，请刷新后重试')
+      return null
+    }
+    const result = await runRemote('正在保存关联课程...', () => api.master.updateCourseCategory(categoryId, {
+      name: String(payload?.name || '').trim(),
+      status: apiEnabledStatus(payload.status),
+      version: current?.version || 0
+    }), '', () => invalidateResource('courseCategories'))
+    if (!result) return null
+    const category = mapCourseCategory(result)
+    const index = courseCategories.findIndex((item) => sameId(item.id, categoryId))
+    if (index >= 0) courseCategories.splice(index, 1, category)
+    const directoryIndex = directoryPages.courseCategories.items.findIndex((item) => sameId(item.id, categoryId))
+    if (directoryIndex >= 0) directoryPages.courseCategories.items.splice(directoryIndex, 1, category)
+    return category
+  }
+
   const remoteAddCourse = async (payload) => {
-    const result = await runRemote('正在创建课程...', () => api.master.createCourse({ title: payload.title, ageRange: payload.age || payload.ageRange || '', teachingGoal: payload.goal || payload.teachingGoal || '', materials: payload.materials || '', referenceText: payload.reference || payload.referenceText || '' }), '', () => invalidateResource('courses'))
+    const result = await runRemote('正在创建课程资料...', () => api.master.createCourse({ title: payload.title, ageRange: payload.age || payload.ageRange || '', teachingGoal: payload.goal || payload.teachingGoal || '', materials: payload.materials || '', referenceText: payload.reference || payload.referenceText || '' }), '', () => invalidateResource('courses'))
     if (!result) return null
     const course = mapCourse(result)
-    courses.push(course)
+    prependOrReplaceRecord(courses, course)
     return course
   }
 
@@ -9397,7 +9486,7 @@ export function useDeliveryWorkflow() {
       notify('数据已变化，请刷新后重试')
       return null
     }
-    const result = await runRemote('正在保存课程...', () => api.master.updateCourse(courseId, {
+    const result = await runRemote('正在保存课程资料...', () => api.master.updateCourse(courseId, {
       title: payload.title, ageRange: payload.age || payload.ageRange || '', teachingGoal: payload.goal || payload.teachingGoal || '', materials: payload.materials || '', referenceText: payload.reference || payload.referenceText || '', status: apiEnabledStatus(payload.status), version: current?.version || 0
     }), '', () => invalidateResource('courses'))
     if (!result) return null
@@ -9414,7 +9503,7 @@ export function useDeliveryWorkflow() {
     const result = await runRemote('正在创建学习资源...', () => api.master.createExternalLink({ courseId: courseId ? String(courseId) : undefined, title: payload.title, url: payload.url, note: payload.note || undefined }), '', () => invalidateResource('externalLinks'))
     if (!result) return null
     const link = mapExternalLink(result)
-    externalLinks.push(link)
+    prependOrReplaceRecord(externalLinks, link)
     return link
   }
 
@@ -9442,9 +9531,7 @@ export function useDeliveryWorkflow() {
     const result = await runRemote('正在创建老师资料...', () => api.master.createTeacher({ name: payload.name, phone: payload.phone || undefined, title: payload.role || '老师', note: payload.note || '由系统设置创建', status: payload.status === '停用' ? 'DISABLED' : 'ENABLED' }), '', () => invalidateResource('teachers'))
     if (!result) return null
     const teacher = mapTeacher(result)
-    const index = teachers.findIndex((item) => sameId(item.id, teacher.id))
-    if (index >= 0) teachers.splice(index, 1, teacher)
-    else teachers.push(teacher)
+    prependOrReplaceRecord(teachers, teacher)
     return teacher
   }
 
@@ -9503,6 +9590,7 @@ export function useDeliveryWorkflow() {
     teachers: { archive: api.master.archiveTeacher, restore: api.master.restoreTeacher },
     students: { archive: api.master.archiveStudent, restore: api.master.restoreStudent },
     classes: { archive: api.master.archiveClass, restore: api.master.restoreClass },
+    courseCategories: { archive: api.master.archiveCourseCategory, restore: api.master.restoreCourseCategory },
     courses: { archive: api.master.archiveCourse, restore: api.master.restoreCourse }
   }
 
@@ -9513,7 +9601,8 @@ export function useDeliveryWorkflow() {
       notify('数据已变化，请刷新后重试')
       return null
     }
-    const result = await runRemote(`正在归档${entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : '课程'}...`,
+    const entityLabel = entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : '课程资料'
+    const result = await runRemote(`正在归档${entityLabel}...`,
       () => endpoint(recordId, { version: Number(record.version || 0), reason: String(reason || '').trim() || undefined }),
       '')
     if (!result) return null
@@ -9528,7 +9617,8 @@ export function useDeliveryWorkflow() {
       notify('数据已变化，请刷新后重试')
       return null
     }
-    const result = await runRemote(`正在恢复${entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : '课程'}...`,
+    const entityLabel = entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : '课程资料'
+    const result = await runRemote(`正在恢复${entityLabel}...`,
       () => endpoint(recordId, { version: Number(version ?? record.version ?? 0) }),
       '')
     if (!result) return null
@@ -10196,6 +10286,7 @@ export function useDeliveryWorkflow() {
     teachers,
     students,
     classes,
+    courseCategories,
     courses,
     scheduleLessons,
     scheduleMeta,
@@ -10524,6 +10615,8 @@ export function useDeliveryWorkflow() {
     updateClass: remoteUpdateClass,
     previewLessonGeneration,
     generateLessonGeneration,
+    addCourseCategory: remoteAddCourseCategory,
+    updateCourseCategory: remoteUpdateCourseCategory,
     addCourse: remoteAddCourse,
     updateCourse: remoteUpdateCourse,
     addExternalLink: remoteAddExternalLink,

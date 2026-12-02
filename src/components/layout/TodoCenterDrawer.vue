@@ -64,11 +64,15 @@ const klassName = (task) => task.className
   || lessonForId(task.lessonId)?.className
   || '未命名班级'
 
-const courseName = (task) => task.course
-  || task.courseTitle
+// 待办展示名称优先取单节课程资料，其次本次课题或课表回退值。
+const courseName = (task) => task.courseTitle
   || stateList('courses').find((item) => sameId(item.id, task.courseId))?.title
+  || task.topic
+  || task.courseCategoryName
+  || lessonForId(task.lessonId)?.courseTitle
   || lessonForId(task.lessonId)?.course
-  || '未命名课程'
+  || task.course
+  || '未关联课程资料'
 
 const lessonForCloudJob = (job) => lessonForId(job.lessonId)
 
@@ -179,7 +183,7 @@ useBackLayer(() => props.open, () => emit('close'))
             <article v-for="review in reviewTodos" :key="`review-${review.id}`" class="todo-row static">
               <div>
                 <strong>{{ review.date || review.dateValue }}<span v-if="review.time"> {{ review.time }}</span> · {{ review.className || klassName(review) }}</strong>
-                <small>{{ review.courseTitle || review.course || courseName(review) }} · {{ review.teacher }} · {{ review.lessonType }}</small>
+                <small>{{ courseName(review) }} · {{ review.teacher }} · {{ review.lessonType }}</small>
               </div>
               <AppStatusTag :status="review.status" />
             </article>

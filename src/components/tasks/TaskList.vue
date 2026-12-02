@@ -20,6 +20,10 @@ const props = defineProps({
     type: Array,
     required: true
   },
+  courseCategories: {
+    type: Array,
+    default: () => []
+  },
   courses: {
     type: Array,
     required: true
@@ -67,14 +71,17 @@ function firstActive(items, predicate = () => true) {
 }
 
 function createLessonDraft(mode = 'temporary') {
+  const defaultClassId = mode === 'class' ? firstActive(props.classes, (item) => item.classTypeName !== '临时班') : null
+  const defaultClass = props.classes.find((item) => sameId(item.id, defaultClassId))
   return {
     mode,
     dateValue: localDateValue(),
     startTime: '',
     endTime: '',
-    classId: mode === 'class' ? firstActive(props.classes, (item) => item.classTypeName !== '临时班') : null,
+    classId: defaultClassId,
     teacherId: firstActive(props.teachers),
-    courseId: firstActive(props.courses),
+    courseCategoryId: defaultClass?.courseCategoryId ?? null,
+    courseId: null,
     studentIds: [],
     topic: '',
     lessonType: '收费课'
@@ -97,13 +104,21 @@ const selectedClass = computed(() => props.classes.find((item) => sameId(item.id
 const isTemporary = computed(() => lessonDraft.value.mode === 'temporary')
 const activeClasses = computed(() => props.classes.filter((klass) => !klass.archived && klass.classTypeName !== '临时班'))
 const activeTeachers = computed(() => props.teachers.filter((teacher) => !teacher.archived))
+const activeCourseCategories = computed(() => props.courseCategories.filter((item) => !item.archived))
 const activeCourses = computed(() => props.courses.filter((course) => !course.archived))
 const activeStudents = computed(() => props.students.filter((student) => !student.archived && ['在读', '请假'].includes(student.status)))
 const classOptions = computed(() => activeClasses.value.map((klass) => ({ label: klass.name, value: klass.id })))
 const teacherOptions = computed(() =>
   activeTeachers.value.map((teacher) => ({ label: teacher.name, value: teacher.id }))
 )
-const courseOptions = computed(() => activeCourses.value.map((course) => ({ label: course.title, value: course.id })))
+const courseCategoryOptions = computed(() => [
+  { label: '未设置关联课程', value: null },
+  ...activeCourseCategories.value.map((category) => ({ label: category.name, value: category.id }))
+])
+const courseOptions = computed(() => [
+  { label: '暂不指定课程资料', value: null },
+  ...activeCourses.value.map((course) => ({ label: course.title, value: course.id }))
+])
 const studentOptions = computed(() => activeStudents.value.map((student) => ({
   label: student.name,
   value: student.id,
@@ -115,6 +130,7 @@ watch(
   (mode) => {
     if (mode === 'temporary') {
       lessonDraft.value.classId = null
+      lessonDraft.value.courseCategoryId = null
       return
     }
     lessonDraft.value.studentIds = []
@@ -129,7 +145,7 @@ watch(
   () => {
     if (selectedClass.value) {
       lessonDraft.value.teacherId = selectedClass.value.teacherId
-      lessonDraft.value.courseId = selectedClass.value.courseId
+      lessonDraft.value.courseCategoryId = selectedClass.value.courseCategoryId ?? null
     }
   }
 )
@@ -145,8 +161,8 @@ const saveLesson = () => {
     formError.value = '结束时间必须晚于开始时间'
     return
   }
-  if (!draft.teacherId || !draft.courseId) {
-    formError.value = '请选择任课老师和课程类别/课程资料'
+  if (!draft.teacherId) {
+    formError.value = '请选择任课老师'
     return
   }
   if (isTemporary.value && !draft.studentIds.length) {
@@ -163,7 +179,8 @@ const saveLesson = () => {
     temporary: isTemporary.value,
     classId: isTemporary.value ? undefined : draft.classId,
     teacherId: draft.teacherId,
-    courseId: draft.courseId,
+    courseCategoryId: draft.courseCategoryId || undefined,
+    courseId: draft.courseId || undefined,
     dateValue: draft.dateValue,
     startTime: draft.startTime,
     endTime: draft.endTime,
@@ -199,9 +216,14 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
           <em v-if="task.classArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em>
         </strong>
         <small>
-          {{ task.courseTitle || courses.find((item) => sameId(item.id, task.courseId))?.title || '待配置课程' }}
-          <em v-if="task.topic"> · 课题：{{ task.topic }}</em>
-          <em v-if="task.courseArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em>
+          <template v-if="task.courseTitle">
+            {{ task.courseTitle }}
+            <em v-if="task.courseArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em>
+          </template>
+          <template v-else-if="task.topic">课题：{{ task.topic }}</template>
+          <template v-else>{{ task.courseCategoryName || '待选择课程资料' }}</template>
+          <template v-if="task.courseCategoryName && (task.courseTitle || task.topic)"> · {{ task.courseCategoryName }}</template>
+          <em v-if="task.topic && task.courseTitle"> · 课题：{{ task.topic }}</em>
           · {{ task.teacher }}
           <em v-if="task.teacherArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em>
           · {{ task.lessonType }}
@@ -260,7 +282,11 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
             <AdaptiveSelect v-model="lessonDraft.teacherId" :options="teacherOptions" />
           </label>
           <label>
-            课程类别/课程资料
+            关联课程
+            <AdaptiveSelect v-model="lessonDraft.courseCategoryId" :options="courseCategoryOptions" />
+          </label>
+          <label>
+            课程资料（单节，可选）
             <AdaptiveSelect v-model="lessonDraft.courseId" :options="courseOptions" />
           </label>
           <label v-if="isTemporary" class="wide">

@@ -15,13 +15,14 @@ export const navGroups = [
   {
     id: 'basic',
     label: '基础信息',
-    description: '老师、学生、班级、课程与课程链接',
+    description: '老师、学生、班级、关联课程与学习资源',
     mark: '信',
     icon: 'basic-info',
     items: [
       { id: 'teachers', label: '老师', mark: '师', icon: 'teacher' },
       { id: 'students', label: '学生', mark: '生', icon: 'student' },
       { id: 'classes', label: '班级', mark: '班', icon: 'class' },
+      { id: 'courseCategories', label: '关联课程', mark: '包', icon: 'course' },
       { id: 'externalLinks', label: '学习资源', mark: '链', icon: 'external-link' }
     ]
   },

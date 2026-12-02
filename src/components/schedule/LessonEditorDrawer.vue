@@ -8,6 +8,7 @@ import AppIcon from '../common/AppIcon.vue'
 const props = defineProps({
   lesson: { type: Object, default: null },
   teachers: { type: Array, default: () => [] },
+  courseCategories: { type: Array, default: () => [] },
   courses: { type: Array, default: () => [] },
   saving: { type: Boolean, default: false }
 })
@@ -19,6 +20,7 @@ const form = ref({
   startTime: '',
   endTime: '',
   teacherId: '',
+  courseCategoryId: '',
   courseId: '',
   topic: '',
   lessonType: '收费课'
@@ -35,6 +37,7 @@ const syncForm = (lesson) => {
     startTime: timeValue(lesson.startTime || lesson.time),
     endTime: timeValue(lesson.endTime),
     teacherId: lesson.teacherId ?? '',
+    courseCategoryId: lesson.courseCategoryId ?? '',
     courseId: lesson.courseId ?? '',
     topic: lesson.topic || '',
     lessonType: lesson.lessonType || '其他'
@@ -61,12 +64,24 @@ const teacherOptions = computed(() => optionsFor(
   (teacher) => teacher.name || '未命名老师',
   `${props.lesson?.teacher || '当前老师'}（已归档）`
 ))
-const courseOptions = computed(() => optionsFor(
-  props.courses,
-  form.value.courseId,
-  (course) => course.title || '未命名课程',
-  `${props.lesson?.courseTitle || props.lesson?.course || '当前课程'}（已归档）`
-))
+const courseCategoryOptions = computed(() => [
+  { value: '', label: '未设置关联课程' },
+  ...optionsFor(
+    props.courseCategories,
+    form.value.courseCategoryId,
+    (category) => category.name || '未命名关联课程',
+    `${props.lesson?.courseCategoryName || '当前关联课程'}（已归档）`
+  )
+])
+const courseOptions = computed(() => [
+  { value: '', label: '暂未选择（可不选）' },
+  ...optionsFor(
+    props.courses,
+    form.value.courseId,
+    (course) => course.title || '未命名课程资料',
+    `${props.lesson?.courseTitle || '当前课程资料'}（已归档）`
+  )
+])
 
 const save = () => {
   if (!props.lesson || props.saving) return
@@ -78,14 +93,15 @@ const save = () => {
     formError.value = '结束时间必须晚于开始时间'
     return
   }
-  if (!form.value.teacherId || !form.value.courseId) {
-    formError.value = '请选择任课老师和课程类别/课程资料'
+  if (!form.value.teacherId) {
+    formError.value = '请选择任课老师'
     return
   }
   formError.value = ''
   emit('save', {
     teacherId: form.value.teacherId,
-    courseId: form.value.courseId,
+    courseCategoryId: form.value.courseCategoryId || null,
+    courseId: form.value.courseId || null,
     dateValue: form.value.dateValue,
     startTime: form.value.startTime,
     endTime: form.value.endTime || undefined,
@@ -113,7 +129,11 @@ const save = () => {
           <AdaptiveSelect v-model="form.teacherId" :options="teacherOptions" :disabled="saving" />
         </label>
         <label>
-          课程类别/课程资料
+          关联课程
+          <AdaptiveSelect v-model="form.courseCategoryId" :options="courseCategoryOptions" :disabled="saving" />
+        </label>
+        <label>
+          课程资料（单节）
           <AdaptiveSelect v-model="form.courseId" :options="courseOptions" :disabled="saving" />
         </label>
         <label class="wide">

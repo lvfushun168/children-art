@@ -141,6 +141,12 @@ const homeworkIsAssigned = (value) => value?.taskMode
   : Boolean(markdownToPlainText(value?.content || ''))
 const totalFeedbackContent = computed(() => String(props.totalFeedback?.content || '').trim())
 const personalFeedbackContent = computed(() => String(props.activeSessionStudent?.comment || '').trim())
+const displayCourseTitle = computed(() => String(
+  props.activeTask?.courseTitle
+  || (props.activeCourse?.id ? props.activeCourse.title : '')
+  || props.activeTask?.topic
+  || ''
+).trim())
 const formatHomeworkDate = (value) => {
   if (!value) return ''
   const [year, month, day] = String(value).slice(0, 10).split('-')
@@ -186,7 +192,7 @@ const formatHomeworkDate = (value) => {
         </article>
       </div>
       <div v-else class="preview-artwork-empty">暂无可展示作品</div>
-      <strong>{{ activeStudent.name }} · {{ activeCourse.title }}</strong>
+      <strong>{{ activeStudent.name }}<template v-if="displayCourseTitle"> · {{ displayCourseTitle }}</template></strong>
       <small v-if="displayConfig.showLessonType">
         {{ activeTask.lessonType }}
       </small>

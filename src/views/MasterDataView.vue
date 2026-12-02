@@ -50,6 +50,7 @@ const archiveState = ref('ACTIVE')
 const queryInput = ref('')
 const statusInput = ref('all')
 const teacherInput = ref('all')
+const courseCategoryInput = ref('all')
 const courseInput = ref('all')
 const classTypeInput = ref('all')
 const classInput = ref('all')
@@ -117,7 +118,8 @@ const config = computed(() => {
     teachers: { title: '老师管理', action: '新增老师', empty: '还没有老师', emptyIcon: 'teacher' },
     students: { title: '学生管理', action: '新增学生', empty: '还没有学生', emptyIcon: 'student' },
     classes: { title: '班级管理', action: '新增班级', empty: '还没有班级', emptyIcon: 'class' },
-    courses: { title: '课程资料', action: '新增课程', empty: '还没有课程', emptyIcon: 'course' },
+    courseCategories: { title: '关联课程', action: '新增关联课程', empty: '还没有关联课程', emptyIcon: 'course' },
+    courses: { title: '课程资料', action: '新增课程资料', empty: '还没有课程资料', emptyIcon: 'course' },
     externalLinks: { title: '学习资源', action: '新增学习资源', empty: '还没有学习资源', emptyIcon: 'link' }
   }
   return map[props.entity]
@@ -142,7 +144,7 @@ const closeGenerationDialog = (result) => {
   showGenerationDialog.value = false
   props.state.notify?.(`新生成 ${result?.createdCount || 0} 节，已有 ${result?.existingCount || 0} 节，跳过 ${result?.skippedCount || 0} 节`)
 }
-const entityLabel = computed(() => ({ teachers: '老师', students: '学生', classes: '班级', courses: '课程', externalLinks: '学习资源' }[props.entity] || '记录'))
+const entityLabel = computed(() => ({ teachers: '老师', students: '学生', classes: '班级', courseCategories: '关联课程', courses: '课程资料', externalLinks: '学习资源' }[props.entity] || '记录'))
 const isArchivableEntity = computed(() => props.entity !== 'externalLinks')
 const draftSnapshot = (value) => JSON.stringify(value || {})
 const isDirty = computed(() => mode.value !== 'detail' && draftBaseline.value !== draftSnapshot(draft.value))
@@ -150,7 +152,7 @@ const formReadonly = computed(() => mode.value === 'detail' || detailLoading.val
 const showMasterActions = computed(() => mode.value !== 'detail' && (props.entity !== 'students' || studentDetailTab.value === 'profile'))
 const showCloseAction = computed(() => mode.value === 'detail' || (props.entity === 'students' && studentDetailTab.value === 'communication'))
 const statusOptions = computed(() => {
-  if (props.entity === 'teachers' || props.entity === 'courses' || props.entity === 'externalLinks') return [{ label: '全部状态', value: 'all' }, { label: '启用', value: 'ENABLED' }, { label: '停用', value: 'DISABLED' }]
+  if (props.entity === 'teachers' || props.entity === 'courseCategories' || props.entity === 'courses' || props.entity === 'externalLinks') return [{ label: '全部状态', value: 'all' }, { label: '启用', value: 'ENABLED' }, { label: '停用', value: 'DISABLED' }]
   if (props.entity === 'students') return [{ label: '全部状态', value: 'all' }, { label: '在读', value: 'ENROLLED' }, { label: '请假', value: 'ON_LEAVE' }, { label: '退费', value: 'GRADUATED' }, { label: '停课', value: 'DISABLED' }]
   return [{ label: '全部状态', value: 'all' }, { label: '筹备中', value: 'PREPARING' }, { label: '开班中', value: 'ACTIVE' }, { label: '停课', value: 'SUSPENDED' }, { label: '结课', value: 'CLOSED' }]
 })
@@ -158,8 +160,12 @@ const teacherFilterOptions = computed(() => [
   { label: '全部老师', value: 'all' },
   ...(props.state.teachers || []).map((item) => ({ label: item.name, value: item.id }))
 ])
+const courseCategoryFilterOptions = computed(() => [
+  { label: '全部关联课程', value: 'all' },
+  ...(props.state.courseCategories || []).map((item) => ({ label: item.name, value: item.id }))
+])
 const courseFilterOptions = computed(() => [
-  { label: '全部课程', value: 'all' },
+  { label: '全部课程资料', value: 'all' },
   ...(props.state.courses || []).map((item) => ({ label: item.title, value: item.id }))
 ])
 const classTypeFilterOptions = computed(() => [
@@ -221,9 +227,15 @@ const blankDraft = () => {
       name: '',
       scheduleSlots: [],
       teacherId: activeItems(props.state.teachers)[0]?.id,
-      courseId: activeItems(props.state.courses)[0]?.id,
+      courseCategoryId: activeItems(props.state.courseCategories)[0]?.id ?? null,
       status: '筹备中',
       studentIds: []
+    }
+  }
+  if (props.entity === 'courseCategories') {
+    return {
+      name: '',
+      status: '启用'
     }
   }
   if (props.entity === 'externalLinks') {
@@ -376,7 +388,11 @@ const selectedReferenceCount = computed(() => {
   if (props.entity === 'teachers') return (props.state.classes || []).filter((item) => sameId(item.teacherId, selected.value.id)).length
   if (props.entity === 'students') return (props.state.classes || []).filter((item) => (item.studentIds || []).some((id) => sameId(id, selected.value.id))).length
   if (props.entity === 'classes') return (props.state.tasks || []).filter((item) => sameId(item.classId, selected.value.id)).length
-  return (props.state.classes || []).filter((item) => sameId(item.courseId, selected.value.id)).length
+  if (props.entity === 'courseCategories') {
+    return (props.state.classes || []).filter((item) => sameId(item.courseCategoryId, selected.value.id)).length
+      || Number(selected.value.activeClassCount || 0)
+  }
+  return Number(selected.value.lessonCount || 0) + Number(selected.value.externalLinkCount || 0)
 })
 
 const confirmDiscardChanges = async (action = '离开当前编辑') => {
@@ -398,7 +414,7 @@ const buildDirectoryFilters = () => {
   if (props.entity === 'students' && classInput.value !== 'all') filters.classId = classInput.value
   if (props.entity === 'classes') {
     if (teacherInput.value !== 'all') filters.teacherId = teacherInput.value
-    if (courseInput.value !== 'all') filters.courseId = courseInput.value
+    if (courseCategoryInput.value !== 'all') filters.courseCategoryId = courseCategoryInput.value
     if (classTypeInput.value !== 'all') filters.classTypeId = classTypeInput.value
   }
   if (props.entity === 'externalLinks' && courseInput.value !== 'all') filters.courseId = courseInput.value
@@ -427,7 +443,7 @@ const ensureDetailLookups = async () => {
   const entities = props.entity === 'students'
     ? ['classes']
     : props.entity === 'classes'
-      ? ['teachers', 'students', 'courses']
+      ? ['teachers', 'students', 'courseCategories']
       : props.entity === 'externalLinks'
         ? ['courses']
         : []
@@ -543,7 +559,7 @@ const loadDirectory = async (page = 1, { skipGuard = false, preserveSelection = 
 const applyFilters = () => loadDirectory(1)
 const changePageSize = (pageSize) => loadDirectory(1, { pageSize })
 const { flush: applyFiltersNow } = useAutoFilter(applyFilters, {
-  immediate: [statusInput, teacherInput, courseInput, classTypeInput, classInput],
+  immediate: [statusInput, teacherInput, courseCategoryInput, courseInput, classTypeInput, classInput],
   debounced: [queryInput]
 })
 const studentClassFilterOptions = computed(() => [
@@ -589,11 +605,11 @@ const activeFilterTags = computed(() => {
         onRemove: () => { teacherInput.value = 'all' }
       }),
       buildSelectFilterTag({
-        key: 'course',
-        prefix: '课程',
-        value: courseInput.value,
-        options: courseFilterOptions.value,
-        onRemove: () => { courseInput.value = 'all' }
+        key: 'courseCategory',
+        prefix: '关联课程',
+        value: courseCategoryInput.value,
+        options: courseCategoryFilterOptions.value,
+        onRemove: () => { courseCategoryInput.value = 'all' }
       }),
       buildSelectFilterTag({
         key: 'classType',
@@ -607,7 +623,7 @@ const activeFilterTags = computed(() => {
   if (props.entity === 'externalLinks') {
     tags.push(buildSelectFilterTag({
       key: 'course',
-      prefix: '课程',
+      prefix: '课程资料',
       value: courseInput.value,
       options: courseFilterOptions.value,
       onRemove: () => { courseInput.value = 'all' }
@@ -619,6 +635,7 @@ const resetFilters = async () => {
   queryInput.value = ''
   statusInput.value = 'all'
   teacherInput.value = 'all'
+  courseCategoryInput.value = 'all'
   courseInput.value = 'all'
   classTypeInput.value = 'all'
   classInput.value = 'all'
@@ -642,7 +659,14 @@ watch(
     clearSelection()
     studentDetailTab.value = 'profile'
     if (props.entity === 'teachers') void props.state.loadIdentityUsers?.({ page: 1, pageSize: 100, status: 'ENABLED' })
-    if (props.entity === 'classes') void props.state.loadClassTypes?.()
+    if (props.entity === 'classes') {
+      void props.state.loadClassTypes?.()
+      void props.state.loadMasterData?.('teachers', { archiveState: 'ACTIVE', force: false })
+      void props.state.loadMasterData?.('courseCategories', { archiveState: 'ACTIVE', force: false })
+    }
+    if (props.entity === 'externalLinks') {
+      void props.state.loadMasterData?.('courses', { archiveState: 'ACTIVE', force: false })
+    }
     void loadDirectory(1, { skipGuard: true })
   },
   { immediate: true }
@@ -717,6 +741,15 @@ const save = async () => {
     }
     if (props.entity === 'classes') {
       saved = mode.value === 'new' ? await props.state.addClass(draft.value) : await props.state.updateClass(selected.value.id, draft.value)
+      if (!saved) return
+      selectedId.value = saved.id
+    }
+    if (props.entity === 'courseCategories') {
+      if (!String(draft.value.name || '').trim()) {
+        props.state.notify('请填写关联课程名称')
+        return
+      }
+      saved = mode.value === 'new' ? await props.state.addCourseCategory(draft.value) : await props.state.updateCourseCategory(selected.value.id, draft.value)
       if (!saved) return
       selectedId.value = saved.id
     }
@@ -904,6 +937,7 @@ const toggleStudentInClass = (studentId) => {
 }
 
 const className = (classId) => props.state.classes.find((item) => sameId(item.id, classId))?.name || '未分班'
+const courseCategoryName = (categoryId) => (props.state.courseCategories || []).find((item) => sameId(item.id, categoryId))?.name || '待关联'
 const courseTitle = (courseId) => props.state.courses.find((item) => sameId(item.id, courseId))?.title || '待配置'
 const teacherName = (teacherId) => props.state.teachers.find((item) => sameId(item.id, teacherId))?.name || '待配置'
 
@@ -956,7 +990,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       @reset="resetFilters"
     >
       <FilterField label="关键词" kind="search">
-        <input v-model="queryInput" :placeholder="entity === 'teachers' ? '姓名、手机号' : entity === 'students' ? '姓名、家长电话' : entity === 'classes' ? '班级名称' : entity === 'externalLinks' ? '标题、URL' : '课程类别/资料、年龄段'" />
+        <input v-model="queryInput" :placeholder="entity === 'teachers' ? '姓名、手机号' : entity === 'students' ? '姓名、家长电话' : entity === 'classes' ? '班级名称' : entity === 'courseCategories' ? '关联课程名称' : entity === 'externalLinks' ? '标题、URL' : '课程资料、年龄段'" />
       </FilterField>
       <FilterField label="状态">
         <AdaptiveSelect v-model="statusInput" :options="statusOptions" />
@@ -969,10 +1003,10 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       </FilterField>
       <template v-if="entity === 'classes'">
         <FilterField label="老师"><AdaptiveSelect v-model="teacherInput" :options="teacherFilterOptions" /></FilterField>
-        <FilterField label="课程"><AdaptiveSelect v-model="courseInput" :options="courseFilterOptions" /></FilterField>
+        <FilterField label="关联课程"><AdaptiveSelect v-model="courseCategoryInput" :options="courseCategoryFilterOptions" /></FilterField>
         <FilterField label="班型"><AdaptiveSelect v-model="classTypeInput" :options="classTypeFilterOptions" /></FilterField>
       </template>
-      <FilterField v-if="entity === 'externalLinks'" label="课程">
+      <FilterField v-if="entity === 'externalLinks'" label="课程资料">
         <AdaptiveSelect v-model="courseInput" :options="courseFilterOptions" />
       </FilterField>
     </FilterBar>
@@ -997,14 +1031,14 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
         <table class="directory-table">
           <thead>
             <tr>
-              <th>{{ entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'externalLinks' ? '学习资源' : '课程' }}</th>
+              <th>{{ entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : entity === 'externalLinks' ? '学习资源' : '课程资料' }}</th>
               <th v-if="entity === 'teachers'">职称</th>
               <th v-if="entity === 'students'">家长电话</th>
               <th v-if="entity === 'classes'">班型 / 老师</th>
               <th v-if="entity === 'courses'">适用年龄</th>
-              <th v-if="entity === 'externalLinks'">适用课程</th>
+              <th v-if="entity === 'externalLinks'">适用课程资料</th>
               <th v-if="entity === 'externalLinks'">URL</th>
-              <th v-if="entity !== 'externalLinks'">{{ entity === 'teachers' ? '账号绑定' : entity === 'students' ? '班级 / 作品' : entity === 'classes' ? '课程 / 学生' : '使用班级 / 外链' }}</th>
+              <th v-if="entity !== 'externalLinks'">{{ entity === 'teachers' ? '账号绑定' : entity === 'students' ? '班级 / 作品' : entity === 'classes' ? '关联课程 / 学生' : entity === 'courseCategories' ? '使用班级' : '关联课次 / 外链' }}</th>
               <th>状态</th>
               <th>操作</th>
             </tr>
@@ -1023,8 +1057,9 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
                 {{ record.classCount || 0 }} 个班 · {{ record.archiveWorkCount || 0 }} 件作品
                 <small class="directory-subline">家长群：{{ wecomGroupSummary(record.wecomGroup) }}</small>
               </td>
-              <td v-if="entity === 'classes'">{{ record.courseTitle || courseTitle(record.courseId) }} · {{ record.studentCount || record.studentIds?.length || 0 }} 人</td>
-              <td v-if="entity === 'courses'">{{ record.activeClassCount || 0 }} 个班 · {{ record.externalLinkCount || 0 }} 条学习资源</td>
+              <td v-if="entity === 'classes'">{{ record.courseCategoryName || courseCategoryName(record.courseCategoryId) }} · {{ record.studentCount || record.studentIds?.length || 0 }} 人</td>
+              <td v-if="entity === 'courseCategories'">{{ record.activeClassCount || 0 }} 个在读班级</td>
+              <td v-if="entity === 'courses'">{{ record.lessonCount || 0 }} 节关联课次 · {{ record.externalLinkCount || 0 }} 条学习资源</td>
               <td><AppStatusTag :status="record.archived ? '已归档' : record.status" /></td>
               <td><button class="ghost icon-only" type="button" :title="canEditMasterData && !record.archived ? '编辑' : '查看详情'" :aria-label="canEditMasterData && !record.archived ? '编辑' : '查看详情'" @click.stop="selectRecord(record)"><AppIcon :name="canEditMasterData && !record.archived ? 'edit' : 'view'" :size="15" /></button></td>
             </tr>
@@ -1035,8 +1070,9 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
             <strong>{{ record.name || record.title }}</strong>
             <span v-if="entity === 'teachers'">{{ record.role || '老师' }} · {{ record.userId ? '已绑定账号' : '未绑定账号' }} · {{ record.classCount || 0 }} 个班</span>
             <span v-if="entity === 'students'">{{ record.phone || '无家长电话' }} · {{ record.classCount || 0 }} 个班 · {{ record.archiveWorkCount || 0 }} 件作品 · 家长群：{{ wecomGroupSummary(record.wecomGroup) }}</span>
-            <span v-if="entity === 'classes'">{{ record.teacherName || teacherName(record.teacherId) }} · {{ record.courseTitle || courseTitle(record.courseId) }} · {{ record.studentCount || 0 }} 人</span>
-            <span v-if="entity === 'courses'">{{ record.age || '未设置年龄段' }} · {{ record.activeClassCount || 0 }} 个使用班级</span>
+            <span v-if="entity === 'classes'">{{ record.teacherName || teacherName(record.teacherId) }} · {{ record.courseCategoryName || courseCategoryName(record.courseCategoryId) }} · {{ record.studentCount || 0 }} 人</span>
+            <span v-if="entity === 'courseCategories'">{{ record.activeClassCount || 0 }} 个在读班级</span>
+            <span v-if="entity === 'courses'">{{ record.age || '未设置年龄段' }} · {{ record.lessonCount || 0 }} 节关联课次 · {{ record.externalLinkCount || 0 }} 条学习资源</span>
             <span v-if="entity === 'externalLinks'">{{ record.courseTitle || courseTitle(record.courseId) }} · {{ record.url }}</span>
             <AppStatusTag :status="record.archived ? '已归档' : record.status" />
           </button>
@@ -1049,6 +1085,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       :open="drawerOpen"
       :title="mode === 'new' ? config.action : selected?.name || selected?.title || ''"
       :close-disabled="saving"
+      :show-close="showCloseAction"
       drawer-class="master-detail"
       @close="returnToList"
     >
@@ -1079,7 +1116,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       </section>
 
       <section v-if="selected?.archived && mode === 'detail'" class="notice-box archive-notice">
-        <strong>该{{ entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : '课程' }}已归档</strong>
+        <strong>该{{ entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : '课程资料' }}已归档</strong>
         <small>历史引用不会被修改；{{ selected.archiveReason ? `归档原因：${selected.archiveReason}` : '恢复后才可用于新建或编辑业务。' }}</small>
       </section>
 
@@ -1270,8 +1307,12 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
               <AdaptiveSelect v-model="draft.teacherId" :options="activeItems(state.teachers).map((teacher) => ({ label: teacher.name, value: teacher.id }))" :disabled="formReadonly" />
             </div>
             <div class="form-select-field">
-              <span class="form-select-label">默认课程</span>
-              <AdaptiveSelect v-model="draft.courseId" :options="activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))" :disabled="formReadonly" />
+              <span class="form-select-label">关联课程</span>
+              <AdaptiveSelect
+                v-model="draft.courseCategoryId"
+                :options="[{ label: '暂不关联课程', value: null }, ...activeItems(state.courseCategories).map((item) => ({ label: item.name, value: item.id }))]"
+                :disabled="formReadonly"
+              />
             </div>
             <div class="form-select-field">
               <span class="form-select-label">状态</span>
@@ -1341,11 +1382,25 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
         </div>
       </template>
 
+      <template v-if="entity === 'courseCategories'">
+        <section class="master-form-section">
+          <h4>关联课程信息</h4>
+          <div class="form-grid">
+            <label><span>关联课程名称<RequiredMark /></span><input v-model="draft.name" placeholder="例如：综合视觉素养课（美术）/ 书法" :disabled="formReadonly" /></label>
+            <div v-if="mode !== 'new'" class="form-select-field">
+              <span class="form-select-label">状态</span>
+              <AdaptiveSelect v-model="draft.status" :options="['启用', '停用']" :disabled="formReadonly" />
+            </div>
+          </div>
+          <small class="field-hint">用于区分班级所绑定的课程类别（课包），如“综合视觉素养课（美术）”、“书法”；单节课程的主题与材料请在“课程资料”中维护。</small>
+        </section>
+      </template>
+
       <template v-if="entity === 'courses'">
         <section class="master-form-section">
           <strong>基础信息</strong>
           <div class="form-grid">
-            <label><span>课程类别/课程资料<RequiredMark /></span><input v-model="draft.title" placeholder="例如：创意水彩启蒙" :disabled="formReadonly" /></label>
+            <label><span>课程资料名称<RequiredMark /></span><input v-model="draft.title" placeholder="例如：《微光小筑》/ 创意水彩启蒙" :disabled="formReadonly" /></label>
             <label><span>适用年龄</span><input v-model="draft.age" placeholder="例如：5-7岁" :disabled="formReadonly" /></label>
             <label><span>默认关注点</span><input v-model="draft.defaultFocus" disabled /></label>
             <label><span>材料</span><input v-model="draft.materials" :disabled="formReadonly" /></label>
@@ -1375,10 +1430,10 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
             <label><span>平台</span><input :value="draft.platform || '通用链接'" disabled /></label>
             <label class="wide"><span>链接地址<RequiredMark /></span><input v-model="draft.url" placeholder="https://..." :disabled="formReadonly" /></label>
             <div class="form-select-field wide">
-              <span class="form-select-label">适用课程</span>
+              <span class="form-select-label">适用课程资料</span>
               <AdaptiveSelect
                 v-model="draft.courseId"
-                :options="[{ label: '未绑定课程', value: null }, ...activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))]"
+                :options="[{ label: '未绑定课程资料', value: null }, ...activeItems(state.courses).map((course) => ({ label: course.title, value: course.id }))]"
                 :disabled="formReadonly"
               />
             </div>
@@ -1485,6 +1540,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
     :open="wecomGroupDialogOpen"
     :title="`${selected?.name || ''} 的家长群`"
     :close-disabled="wecomGroupLoading"
+    :show-close="false"
     drawer-class="master-detail wecom-group-dialog"
     role="dialog"
     aria-modal="true"

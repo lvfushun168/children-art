@@ -441,6 +441,7 @@ useBackLayer(drawerOpen, returnToList)
     <DirectoryDrawer
       :open="drawerOpen"
       :title="mode === 'new' ? '新增课外任务' : selected?.title || ''"
+      :show-close="mode === 'detail'"
       @close="returnToList"
     >
       <template #primary-actions>

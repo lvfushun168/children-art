@@ -15,6 +15,7 @@ test('keeps every visible workspace navigation item on a stable route', () => {
   assert.equal(groupPathFor('basic'), GROUP_ROUTE_PATHS.basic)
   assert.equal(navPathFor('students'), '/workspace/basic/students')
   assert.equal(navPathFor('campuses'), '/workspace/operations/campuses')
+  assert.equal(navPathFor('courseCategories'), '/workspace/basic/course-categories')
   assert.equal(navPathFor('accountManagement'), '/workspace/operations/account-management')
   assert.equal(navPathFor('missing'), HOME_ROUTE_PATH)
 })

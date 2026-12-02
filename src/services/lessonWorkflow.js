@@ -146,3 +146,29 @@ export const finishArchiveAndExit = async ({ archive, close, exit }) => {
   exit()
   return true
 }
+
+/**
+ * 解析老师课效长图默认标题。
+ *
+ * B63（前半部分）：课程名优先使用单节课程资料标题，其次本次课题，
+ * 最后才回退关联课程类别（课包），避免课包名称覆盖单节课名称。
+ */
+export const resolveTeacherEffectDefaultTitle = ({
+  lesson = {},
+  className = '',
+  courseTitle = '',
+  teacherName = ''
+} = {}) => {
+  const date = String(lesson.dateValue || lesson.date || '').trim()
+  const resolvedClassName = String(className || lesson.className || '未命名班级').trim() || '未命名班级'
+  const resolvedCourse = String(
+    courseTitle
+    || lesson.courseTitle
+    || lesson.topic
+    || lesson.courseCategoryName
+    || '未命名课程'
+  ).trim() || '未命名课程'
+  const resolvedTeacher = String(teacherName || lesson.teacher || lesson.teacherName || '未命名老师').trim() || '未命名老师'
+  const time = String(lesson.time || lesson.startTime || '').trim()
+  return `${date}《${resolvedClassName}--${resolvedCourse}》${resolvedTeacher}${time ? ` ${time}` : ''}`.trim()
+}

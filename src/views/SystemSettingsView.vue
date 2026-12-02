@@ -55,6 +55,7 @@ const archiveRuleVariableGroups = [
       { token: '{campus}', label: '校区' },
       { token: '{classType}', label: '班型' },
       { token: '{className}', label: '班级' },
+      { token: '{courseCategory}', label: '关联课程' },
       { token: '{courseTitle}', label: '课程' },
       { token: '{teacherName}', label: '老师' }
     ]

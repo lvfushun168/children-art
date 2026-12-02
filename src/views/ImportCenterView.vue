@@ -30,7 +30,7 @@ const fieldMapping = ref({
   note: '备注',
   className: '班级名称',
   teacherName: '任课老师',
-  courseTitle: '课程类别/课程资料',
+  courseTitle: '关联课程',
   topic: '内容/本次课题',
   classroom: '教室',
   capacity: '人数/容量',
@@ -75,7 +75,7 @@ const latestBatch = computed(() => props.state.importBatches[0] || {
 })
 const columns = computed(() => {
   if (dataType.value === '学生名单') return ['学生姓名', '所在班级', '手机号', '年龄', '学号', '备注']
-  if (dataType.value === '班级信息') return ['班级名称', '任课老师', '课程类别/课程资料', '内容/本次课题', '学生姓名', '手机号', '教室', '人数/容量']
+  if (dataType.value === '班级信息') return ['班级名称', '任课老师', '关联课程', '内容/本次课题', '学生姓名', '手机号', '教室', '人数/容量']
   return []
 })
 const mappingFields = computed(() => {
@@ -93,7 +93,7 @@ const mappingFields = computed(() => {
     return [
       { key: 'className', label: '班级名称', required: true },
       { key: 'teacherName', label: '任课老师' },
-      { key: 'courseTitle', label: '课程类别/课程资料' },
+      { key: 'courseTitle', label: '关联课程' },
       { key: 'topic', label: '内容/本次课题' },
       { key: 'memberName', label: '学生姓名' },
       { key: 'memberPhone', label: '手机号' },
@@ -103,7 +103,7 @@ const mappingFields = computed(() => {
   }
   return []
 })
-const mappingOptions = computed(() => [...new Set(['', ...columns.value, '学员姓名', '学生姓名', '姓名', '所在班级', '班级', '手机号', '手机号码', '年龄', '学号', '备注', '任课老师', '课程类别/课程资料', '课程主题', '内容', '本次课题', '学生姓名', '教室', '人数/容量'])])
+const mappingOptions = computed(() => [...new Set(['', ...columns.value, '学员姓名', '学生姓名', '姓名', '所在班级', '班级', '手机号', '手机号码', '年龄', '学号', '备注', '任课老师', '关联课程', '关联主要课程', '主要课程', '课程', '内容', '本次课题', '学生姓名', '教室', '人数/容量'])])
 const processingTitle = computed(() => operation.value === 'confirm' ? '正在确认导入' : '正在上传并生成预览')
 const processingDetail = computed(() => operation.value === 'confirm'
   ? '正在写入数据…'

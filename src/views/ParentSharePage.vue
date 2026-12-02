@@ -106,7 +106,7 @@ onMounted(async () => {
       <section class="parent-hero">
         <span>{{ lesson.dateValue || '' }} · {{ lesson.startTime || '' }} · {{ lesson.lessonType || '' }}</span>
         <h1>{{ student.name || '学生' }}的课后成果</h1>
-        <p>{{ lesson.courseTitle || '' }}</p>
+        <p>{{ lesson.courseTitle || lesson.topic || '' }}</p>
       </section>
 
       <section v-if="route.type === 'student'" class="parent-content">

@@ -9,10 +9,11 @@ import {
   isLessonNoAttendanceClosed,
   lessonArchiveGuard,
   parentTouchHistoryFor,
+  resolveTeacherEffectDefaultTitle,
   studentDeliveryReadiness,
   summarizeSupervisionStats
 } from '../src/services/lessonWorkflow.js'
-import { mapLesson, mapWheat, toApiLessonStatus } from '../src/services/mappers.js'
+import { mapClass, mapCourse, mapCourseCategory, mapLesson, mapWheat, toApiLessonStatus } from '../src/services/mappers.js'
 
 test('allows archive preparation only for processing lessons', () => {
   assert.deepEqual(lessonArchiveGuard('PROCESSING'), {
@@ -220,4 +221,103 @@ test('excludes no-attendance lessons from completion rate denominator in supervi
   assert.equal(allCanceledStats.deliverableTotal, 0)
   assert.equal(allCanceledStats.noAttendance, 1)
   assert.equal(allCanceledStats.completionRate, 0)
+})
+
+test('resolves teacher effect title preferring single-lesson course and topic over class package category', () => {
+  // 有单节课程资料时，不应使用班级关联课程（课包）名称。
+  assert.equal(
+    resolveTeacherEffectDefaultTitle({
+      lesson: {
+        dateValue: '2026-11-29',
+        className: '詹詹周日探索9:00-11:00',
+        courseCategoryName: '西盛梦地美术课',
+        courseTitle: '《微光小筑》',
+        topic: '夜光建筑拼贴',
+        teacher: '詹詹老师',
+        time: '09:00'
+      }
+    }),
+    '2026-11-29《詹詹周日探索9:00-11:00--《微光小筑》》詹詹老师 09:00'
+  )
+
+  // 未关联课程资料但填写了本次课题时，优先取本次课题。
+  assert.equal(
+    resolveTeacherEffectDefaultTitle({
+      lesson: {
+        dateValue: '2026-11-29',
+        className: '詹詹周日探索9:00-11:00',
+        courseCategoryName: '西盛梦地美术课',
+        courseTitle: '',
+        topic: '向日葵观察',
+        teacher: '詹詹老师',
+        time: '09:00'
+      }
+    }),
+    '2026-11-29《詹詹周日探索9:00-11:00--向日葵观察》詹詹老师 09:00'
+  )
+
+  // 两者都为空时才兜底显示关联课程类别。
+  assert.equal(
+    resolveTeacherEffectDefaultTitle({
+      lesson: {
+        dateValue: '2026-11-29',
+        className: '詹詹周日探索9:00-11:00',
+        courseCategoryName: '西盛梦地美术课',
+        teacher: '詹詹老师',
+        time: '09:00'
+      }
+    }),
+    '2026-11-29《詹詹周日探索9:00-11:00--西盛梦地美术课》詹詹老师 09:00'
+  )
+})
+
+test('maps course categories separately from single-lesson courses on classes and lessons', () => {
+  const category = mapCourseCategory({
+    id: '9007199254740993',
+    name: '综合视觉素养课（美术）',
+    status: 'ENABLED',
+    activeClassCount: 4,
+    version: 2
+  })
+  assert.equal(category.id, '9007199254740993')
+  assert.equal(category.name, '综合视觉素养课（美术）')
+  assert.equal(category.status, '启用')
+  assert.equal(category.activeClassCount, 4)
+
+  const mappedClass = mapClass({
+    id: '11',
+    name: '周六上午班',
+    courseCategoryId: '9007199254740993',
+    courseCategoryName: '综合视觉素养课（美术）',
+    status: 'ACTIVE',
+    studentIds: ['1']
+  })
+  assert.equal(mappedClass.courseCategoryId, '9007199254740993')
+  assert.equal(mappedClass.courseCategoryName, '综合视觉素养课（美术）')
+  assert.equal(mappedClass.courseId, undefined)
+
+  const mappedCourse = mapCourse({
+    id: '55',
+    title: '《微光小筑》',
+    ageRange: '6-8岁',
+    lessonCount: 6,
+    externalLinkCount: 2,
+    status: 'ENABLED'
+  })
+  assert.equal(mappedCourse.title, '《微光小筑》')
+  assert.equal(mappedCourse.lessonCount, 6)
+
+  const mappedLesson = mapLesson({
+    id: '302',
+    courseCategoryId: '9007199254740993',
+    courseCategoryName: '综合视觉素养课（美术）',
+    courseId: null,
+    courseTitle: null,
+    topic: '',
+    status: 'PROCESSING'
+  })
+  assert.equal(mappedLesson.courseCategoryId, '9007199254740993')
+  assert.equal(mappedLesson.courseCategoryName, '综合视觉素养课（美术）')
+  assert.equal(mappedLesson.courseId, null)
+  assert.equal(mappedLesson.courseTitle, '')
 })

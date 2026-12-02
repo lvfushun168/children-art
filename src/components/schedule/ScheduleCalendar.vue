@@ -142,7 +142,7 @@ const mobileDateDays = computed(() => calendarDays.value)
 const lessonTime = (lesson) => formatTimeRange(lesson)
 const lessonClassName = (lesson) => lesson?.className || '未配置班级'
 const lessonTeacher = (lesson) => lesson?.teacher || '未配置老师'
-const lessonCourse = (lesson) => lesson?.courseTitle || lesson?.course || '未配置课程类别'
+const lessonCourse = (lesson) => lesson?.courseTitle || lesson?.topic || lesson?.courseCategoryName || lesson?.course || '未关联课程'
 const lessonStatus = (lesson) => lesson?.status || '待处理'
 const lessonSource = (lesson) => sourceLabels[lesson?.sourceType] || lesson?.sourceType || '未标记来源'
 const lessonAriaLabel = (lesson) => `${lessonTime(lesson)}，${lessonClassName(lesson)}，${lessonStatus(lesson)}，查看本节课操作`

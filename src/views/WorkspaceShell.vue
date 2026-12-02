@@ -90,7 +90,8 @@ const visibleNavIds = computed(() => filteredNavGroups.value.flatMap((group) => 
 const activeGroup = computed(() =>
   filteredNavGroups.value.find((group) => group.id === activeGroupId.value) || filteredNavGroups.value[0]
 )
-const navIdsWithLocalBack = new Set(['schedule', 'tasks', 'supervision', 'production', 'archives', 'teachers', 'students', 'classes', 'courses', 'courseware', 'externalLinks', 'extraTasks', 'campuses', 'templates', 'accountManagement', 'roleManagement', 'permissionResources', 'settings'])
+// 各业务子页面自身已在工具栏顶部渲染“返回所属分组”按钮，这里仅对未内置返回按钮的页面由外壳兜底展示。
+const navIdsWithLocalBack = new Set(['schedule', 'tasks', 'supervision', 'production', 'archives', 'teachers', 'students', 'classes', 'courseCategories', 'courses', 'courseware', 'externalLinks', 'extraTasks', 'campuses', 'templates', 'accountManagement', 'roleManagement', 'permissionResources', 'settings'])
 const showActivePage = computed(() => Boolean(activeNav.value && (!isMobileApp.value || routeMode.value === 'page')))
 const showModuleBack = computed(() => Boolean(showActivePage.value && !navIdsWithLocalBack.has(activeNav.value)))
 const activePageError = computed(() => state.pageErrors?.[activeNav.value] || '')
@@ -442,6 +443,8 @@ onBeforeRouteUpdate(async (to, from) => {
       <MasterDataView v-if="showActivePage && activeNav === 'teachers'" :state="state" entity="teachers" :group-label="activeGroup?.label" @back-to-group="returnToGroup" />
 
       <MasterDataView v-if="showActivePage && activeNav === 'classes'" :state="state" entity="classes" :group-label="activeGroup?.label" @back-to-group="returnToGroup" @open-import="openImportCenter('综合课表')" />
+
+      <MasterDataView v-if="showActivePage && activeNav === 'courseCategories'" :state="state" entity="courseCategories" :group-label="activeGroup?.label" @back-to-group="returnToGroup" />
 
       <MasterDataView v-if="showActivePage && activeNav === 'courses'" :state="state" entity="courses" :group-label="activeGroup?.label" @back-to-group="returnToGroup" />
 

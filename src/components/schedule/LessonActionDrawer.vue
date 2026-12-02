@@ -45,7 +45,8 @@ const lessonSource = computed(() => ({
 
         <dl class="lesson-action-details">
           <div><dt>任课老师</dt><dd>{{ lesson.teacher || lesson.teacherName || '未配置老师' }}</dd></div>
-          <div><dt>课程</dt><dd>{{ lesson.courseTitle || lesson.course || '未配置课程类别' }}</dd></div>
+          <div><dt>关联课程</dt><dd>{{ lesson.courseCategoryName || '未设置关联课程' }}</dd></div>
+          <div><dt>课程资料</dt><dd>{{ lesson.courseTitle || '暂未关联（可进入课次选择）' }}</dd></div>
           <div><dt>课题</dt><dd>{{ lesson.topic || '未填写' }}</dd></div>
           <div><dt>课次类型</dt><dd>{{ lesson.lessonType || '其他' }}</dd></div>
           <div><dt>来源</dt><dd>{{ lessonSource }}</dd></div>

@@ -48,6 +48,12 @@ watch(() => props.workspaceLaunch, (launch) => {
 const backFromWorkspace = () => {
   emit('backToSource', workspaceSource.value)
 }
+
+// 加载新建临时课弹窗所需的基础数据与关联课程列表（避免在模板中直接引用全局 Promise）。
+const loadTaskReferences = () => Promise.all([
+  props.state.ensurePageData?.('tasks'),
+  props.state.loadMasterData?.('courseCategories', { archiveState: 'ACTIVE', force: false })
+])
 </script>
 
 <template>
@@ -80,10 +86,11 @@ const backFromWorkspace = () => {
       :tasks="todayTasks"
       :active-task-id="state.activeTaskId"
       :classes="state.classes"
+      :course-categories="state.courseCategories"
       :courses="state.courses"
       :teachers="state.teachers"
       :students="state.students"
-      :load-references="() => state.ensurePageData?.('tasks')"
+      :load-references="loadTaskReferences"
       :progress-for-task="state.progressForTask"
       @select-task="openTask"
       @add-lesson="state.addLesson"

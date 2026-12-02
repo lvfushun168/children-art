@@ -6,6 +6,7 @@ import LoadingSpinner from '../common/LoadingSpinner.vue'
 import DrawerHead from '../common/DrawerHead.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
+import AdaptiveSelect from '../common/AdaptiveSelect.vue'
 import AppDatePicker from '../common/AppDatePicker.vue'
 import AppStatusTag from '../common/AppStatusTag.vue'
 import TaskReport from './TaskReport.vue'
@@ -19,7 +20,7 @@ import { displayDateTime, sameId } from '../../services/mappers'
 import { useBackLayer } from '../../composables/useBackLayer'
 import { markdownToPlainText } from '../../services/markdown.js'
 import { isReferenceMaterialType, MATERIAL_CATEGORIES } from '../../services/materialTypes'
-import { finishArchiveAndExit as runArchiveAndExit } from '../../services/lessonWorkflow.js'
+import { finishArchiveAndExit as runArchiveAndExit, resolveTeacherEffectDefaultTitle } from '../../services/lessonWorkflow.js'
 
 const props = defineProps({
   state: {
@@ -43,6 +44,98 @@ const resourceSearch = ref('')
 const resourceFilter = ref('全部')
 const resourceLoading = ref(false)
 const homeworkEditorOpen = ref(false)
+// 课内单节课程资料选择与快速新建弹窗状态
+const lessonCourseSaving = ref(false)
+const showQuickCourseModal = ref(false)
+const quickCourseSaving = ref(false)
+const quickCourseDraft = reactive({
+  title: '',
+  age: '',
+  materials: '',
+  goal: '',
+  reference: ''
+})
+const boundCourseTitle = computed(() => {
+  const task = props.state.activeTask || {}
+  const matched = (props.state.courses || []).find((item) => sameId(item.id, task.courseId))
+  return String(matched?.title || (props.state.activeCourse?.id ? props.state.activeCourse.title : '') || task.courseTitle || '').trim()
+})
+const lessonCourseOptions = computed(() => {
+  const task = props.state.activeTask || {}
+  const activeCourses = (props.state.courses || []).filter((item) => !item.archived)
+  const options = [
+    { label: '暂不关联课程资料', value: '' },
+    ...activeCourses.map((course) => ({ label: course.title, value: String(course.id) }))
+  ]
+  // 若当前课次绑定了已归档的课程资料，保留选项以免选择器显示为空白。
+  if (task.courseId && !options.some((opt) => sameId(opt.value, task.courseId))) {
+    options.push({
+      label: `${task.courseTitle || '当前课程资料'}（已归档）`,
+      value: String(task.courseId)
+    })
+  }
+  return options
+})
+const handleLessonCourseChange = async (nextValue) => {
+  const task = props.state.activeTask
+  if (!task?.id || lessonCourseSaving.value) return
+  const currentValue = task.courseId ? String(task.courseId) : ''
+  const normalizedNext = nextValue ? String(nextValue) : ''
+  if (normalizedNext === currentValue) return
+  lessonCourseSaving.value = true
+  try {
+    await props.state.updateLesson?.(task.id, {
+      courseId: normalizedNext || null,
+      version: task.version
+    })
+  } finally {
+    lessonCourseSaving.value = false
+  }
+}
+const openQuickCourseModal = () => {
+  if (!props.state.canEditMasterData) return
+  Object.assign(quickCourseDraft, {
+    title: String(props.state.activeTask?.topic || '').trim(),
+    age: '',
+    materials: '',
+    goal: '',
+    reference: ''
+  })
+  showQuickCourseModal.value = true
+}
+const closeQuickCourseModal = () => {
+  if (quickCourseSaving.value) return
+  showQuickCourseModal.value = false
+}
+const saveQuickCourse = async () => {
+  if (!props.state.canEditMasterData || quickCourseSaving.value) return
+  const title = quickCourseDraft.title.trim()
+  if (!title) {
+    props.state.notify?.('请填写课程资料名称')
+    return
+  }
+  quickCourseSaving.value = true
+  try {
+    const created = await props.state.addCourse?.({
+      title,
+      age: quickCourseDraft.age.trim(),
+      materials: quickCourseDraft.materials.trim(),
+      goal: quickCourseDraft.goal.trim(),
+      reference: quickCourseDraft.reference.trim()
+    })
+    if (!created?.id) return
+    const task = props.state.activeTask
+    if (task?.id) {
+      await props.state.updateLesson?.(task.id, {
+        courseId: created.id,
+        version: task.version
+      })
+    }
+    showQuickCourseModal.value = false
+  } finally {
+    quickCourseSaving.value = false
+  }
+}
 /** 无人到课归档的备注说明与管理员重开说明 */
 const noAttendanceReason = ref('')
 const noAttendanceReopenReason = ref('')
@@ -330,12 +423,11 @@ const teacherEffect = computed(() => props.state.activeWorkspace?.teacherEffect 
 const teacherEffectStatus = computed(() => teacherEffect.value.status || 'PENDING')
 const teacherEffectDefaultTitle = computed(() => {
   const task = props.state.activeTask || {}
-  const className = props.state.activeClass?.name || task.className || '未命名班级'
-  const course = props.state.activeCourse?.title || task.courseTitle || task.course || '未命名课程'
-  const teacher = task.teacher || '未命名老师'
-  const date = task.dateValue || task.date || ''
-  const time = task.time || ''
-  return `${date}《${className}--${course}》${teacher}${time ? ` ${time}` : ''}`.trim()
+  return resolveTeacherEffectDefaultTitle({
+    lesson: task,
+    className: props.state.activeClass?.name || '',
+    courseTitle: boundCourseTitle.value
+  })
 })
 const teacherEffectSourceOptions = computed(() => {
   const sourceOptions = []
@@ -466,7 +558,7 @@ const filteredExternalResources = computed(() => {
   return props.state.externalLinks.filter((link, index) => {
     const filterMatched =
       resourceFilter.value === '全部' ||
-      (resourceFilter.value === '同主题' && link.courseIds.some((courseId) => sameId(courseId, props.state.activeCourse.id))) ||
+      (resourceFilter.value === '同主题' && link.courseIds.some((courseId) => sameId(courseId, props.state.activeTask?.courseId))) ||
       (resourceFilter.value === '最近使用' && index < 3) ||
       link.platform === resourceFilter.value
     const keywordMatched = !keyword || `${link.title} ${link.note} ${link.platform}`.toLowerCase().includes(keyword)
@@ -495,6 +587,7 @@ useBackLayer(showResourceDrawer, () => { showResourceDrawer.value = false })
 useBackLayer(showSharePreview, () => { showSharePreview.value = false })
 useBackLayer(homeworkEditorOpen, closeHomeworkEditor)
 useBackLayer(showTeacherEffectDrawer, closeTeacherEffectDrawer)
+useBackLayer(showQuickCourseModal, closeQuickCourseModal)
 useBackLayer(() => Boolean(props.state.cloudProviderPicker?.open), () => props.state.cancelCloudProviderPicker?.())
 
 watch(() => props.state.activeTask.id, () => {
@@ -502,6 +595,7 @@ watch(() => props.state.activeTask.id, () => {
   showResourceDrawer.value = false
   showContentSettings.value = false
   showTeacherEffectDrawer.value = false
+  showQuickCourseModal.value = false
   activeMaterialSectionKey.value = 'reference'
   showSharePreview.value = false
   resourceSearch.value = ''
@@ -601,8 +695,29 @@ watch(homeworkEditorOpen, async (open) => {
           <span v-if="state.activeTask.date" class="lesson-chip"><AppIcon name="calendar" :size="14" />{{ state.activeTask.date }}</span>
           <span v-if="state.activeTask.time" class="lesson-chip"><AppIcon name="pending" :size="14" />{{ state.activeTask.time }}</span>
           <span v-if="state.activeTask.lessonType" class="lesson-type-tag">{{ state.activeTask.lessonType }}</span>
+          <span v-if="state.activeTask.courseCategoryName" class="lesson-chip">{{ state.activeTask.courseCategoryName }}</span>
         </div>
-        <h2>{{ state.activeCourse.title }}</h2>
+        <h2 :class="{ 'lesson-course-unlinked': !boundCourseTitle }">{{ boundCourseTitle || state.activeTask.topic || '暂未关联课程资料' }}</h2>
+        <div class="lesson-course-bar">
+          <span class="lesson-course-label">课程资料</span>
+          <div class="lesson-course-controls">
+            <AdaptiveSelect
+              :model-value="state.activeTask.courseId ? String(state.activeTask.courseId) : ''"
+              :options="lessonCourseOptions"
+              :disabled="lessonDone || state.isProcessing || !state.canEditLessons || lessonCourseSaving"
+              @update:model-value="handleLessonCourseChange"
+            />
+            <button
+              v-if="state.canEditMasterData && !lessonDone"
+              class="ghost"
+              type="button"
+              :disabled="state.isProcessing || lessonCourseSaving"
+              @click="openQuickCourseModal"
+            >
+              <AppIcon name="add" :size="14" />新建课程资料
+            </button>
+          </div>
+        </div>
         <div class="lesson-head-sub">
           <span><AppIcon name="class" :size="15" />{{ state.activeClass.name }}</span>
           <span v-if="state.attendingRows?.length"><AppIcon name="student" :size="15" />到课 {{ state.attendingRows.length }} 人</span>
@@ -670,11 +785,11 @@ watch(homeworkEditorOpen, async (open) => {
         </div>
         <div v-else-if="!lessonDone && state.allStudentsAbsent" class="no-attendance-banner">
           <div class="no-attendance-copy">
-            <strong>本节课全员请假/旷课（0 人到课），可直接按“无人到课”归档</strong>
+            <strong>本节课全员请假/旷课（0 人到课），可直接按【无人到课】归档</strong>
           </div>
           <div class="no-attendance-actions">
             <input v-model="noAttendanceReason" type="text" maxlength="300" placeholder="备注原因" :disabled="state.isProcessing" />
-            <button class="primary" type="button" :disabled="state.isProcessing" @click="finishNoAttendanceArchiveAndExit"><AppIcon name="check" :size="15" />按无人到课归档</button>
+            <button class="primary" type="button" :disabled="state.isProcessing" @click="finishNoAttendanceArchiveAndExit"><AppIcon name="check" :size="15" />归档并结束工作</button>
             <button class="ghost" type="button" :disabled="state.isProcessing" @click="goToStep(4)">查看第 5 步清单</button>
           </div>
         </div>
@@ -1280,6 +1395,41 @@ watch(homeworkEditorOpen, async (open) => {
             </div>
           </footer>
         </aside>
+      </div>
+
+      <div v-if="showQuickCourseModal" class="drawer-backdrop quick-course-backdrop" @click.self="closeQuickCourseModal">
+        <section class="quick-course-modal" role="dialog" aria-modal="true" aria-labelledby="quick-course-modal-title" @keydown.esc="closeQuickCourseModal">
+          <DrawerHead title="新建课程资料" title-id="quick-course-modal-title" @close="closeQuickCourseModal" />
+          <div class="form-grid">
+            <label>
+              <span>课程资料名称<RequiredMark /></span>
+              <input v-model="quickCourseDraft.title" placeholder="例如：《微光小筑》/ 向日葵观察" :disabled="quickCourseSaving" />
+            </label>
+            <label>
+              <span>适用年龄段</span>
+              <input v-model="quickCourseDraft.age" placeholder="例如：6-8岁" :disabled="quickCourseSaving" />
+            </label>
+            <label class="wide">
+              <span>材料准备</span>
+              <input v-model="quickCourseDraft.materials" placeholder="例如：水彩纸、勾线笔、丙烯颜料" :disabled="quickCourseSaving" />
+            </label>
+            <label class="wide">
+              <span>教学目标</span>
+              <textarea v-model="quickCourseDraft.goal" rows="3" placeholder="本节单次课程的造型/色彩/表达目标" :disabled="quickCourseSaving" />
+            </label>
+            <label class="wide">
+              <span>AI 参考材料和特殊话术</span>
+              <textarea v-model="quickCourseDraft.reference" rows="4" placeholder="供课评生成参考的技法说明或关键词" :disabled="quickCourseSaving" />
+            </label>
+          </div>
+          <footer class="drawer-actions">
+            <span>保存后将自动关联到当前课次</span>
+            <div>
+              <button class="ghost icon-only" type="button" :disabled="quickCourseSaving" @click="closeQuickCourseModal" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
+              <button class="primary" type="button" :disabled="quickCourseSaving" @click="saveQuickCourse"><AppIcon name="save" :size="16" />保存并关联</button>
+            </div>
+          </footer>
+        </section>
       </div>
 
       <div

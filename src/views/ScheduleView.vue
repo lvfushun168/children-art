@@ -310,6 +310,7 @@ onMounted(async () => {
     v-if="showLessonEditor"
     :lesson="selectedLesson"
     :teachers="state.teachers || []"
+    :course-categories="state.courseCategories || []"
     :courses="state.courses || []"
     :saving="Boolean(state.processingAction)"
     @close="closeLessonEditor"

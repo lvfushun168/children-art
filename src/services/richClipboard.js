@@ -125,15 +125,15 @@ export const buildParentRichContent = async (blocks, loadImage, { transformImage
   let recordIndex = 0
   for (const block of blocks || []) {
     if (block.type === 'TOTAL_FEEDBACK') {
-      html.push(`<p><strong>本节课总课评</strong></p><p>${textHtml(block.text)}</p>`)
-      plain.push(`本节课总课评\n${block.text}`)
+      html.push(`<p>${textHtml(block.text)}</p>`)
+      plain.push(block.text)
     } else if (block.type === 'ARTWORK' || block.type === 'CLASSROOM_RECORD') {
       const isArtwork = block.type === 'ARTWORK'
       const index = isArtwork ? ++artworkIndex : ++recordIndex
-      if (index === 1) {
-        const title = isArtwork ? '作品' : '课堂记录'
-        html.push(`<p><strong>${title}</strong></p>`)
-        plain.push(title)
+      // 仅保留“课堂记录”分段标题；“本节课总课评”“作品”“学生补充课评”不再自动拼接额外标题。
+      if (!isArtwork && index === 1) {
+        html.push('<p><strong>课堂记录</strong></p>')
+        plain.push('课堂记录')
       }
       const blob = await loadImage(block.fileId)
       if (!(blob instanceof Blob) || !String(blob.type || '').startsWith('image/')) {
@@ -151,8 +151,8 @@ export const buildParentRichContent = async (blocks, loadImage, { transformImage
         plain.push(block.text)
       }
     } else if (block.type === 'PERSONAL_FEEDBACK') {
-      html.push(`<p><strong>学生补充课评</strong></p><p>${textHtml(block.text)}</p>`)
-      plain.push(`学生补充课评\n${block.text}`)
+      html.push(`<p>${textHtml(block.text)}</p>`)
+      plain.push(block.text)
     }
   }
   if (!html.length) throw new Error('当前学生没有可复制的图文')

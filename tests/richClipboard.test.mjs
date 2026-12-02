@@ -57,6 +57,15 @@ test('图文剪贴板保持总课评、独立图片、课堂记录文字、个�
     assert.ok(result.html.indexOf('作品二') < result.html.indexOf('课堂观察'))
     assert.ok(result.html.indexOf('课堂观察') < result.html.indexOf('个人课评'))
     assert.ok(result.html.includes('data:image/png;base64,'))
+    // “本节课总课评”“作品”“学生补充课评”不再自动拼接，只保留“课堂记录”分段标题。
+    assert.equal(result.html.includes('本节课总课评'), false)
+    assert.equal(result.html.includes('<strong>作品</strong>'), false)
+    assert.equal(result.html.includes('学生补充课评'), false)
+    assert.equal(result.plain.includes('本节课总课评'), false)
+    assert.equal(result.plain.split('\n\n').includes('作品'), false)
+    assert.equal(result.plain.includes('学生补充课评'), false)
+    assert.ok(result.html.includes('<strong>课堂记录</strong>'))
+    assert.ok(result.plain.split('\n\n').includes('课堂记录'))
   } finally {
     globalThis.FileReader = previous
   }

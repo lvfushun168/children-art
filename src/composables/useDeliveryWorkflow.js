@@ -1772,13 +1772,15 @@ export function useDeliveryWorkflow() {
       if (toast.value === text) toast.value = ''
     }, 2200)
     const resolved = type === 'auto' ? classifyToast(text) : type
+    const duration = TOAST_DURATIONS[resolved] || TOAST_DURATIONS.info
     const existing = toasts.value.find((item) => item.message === text && item.type === resolved)
     if (existing) {
       existing.count += 1
+      existing.duration = duration
       armToast(existing)
       return
     }
-    const item = { id: ++toastSeq, type: resolved, message: text, count: 1 }
+    const item = { id: ++toastSeq, type: resolved, message: text, count: 1, duration }
     const next = [...toasts.value, item]
     while (next.length > TOAST_LIMIT) dismissToast(next.shift().id)
     toasts.value = next

@@ -32,6 +32,13 @@ const iconFor = (type) => ({
         <button type="button" class="toast-close" aria-label="关闭提示" @click="state.dismissToast(item.id)">
           <AppIcon name="close" :size="14" />
         </button>
+        <!-- 底部倒计时进度条：提示自动关闭剩余时长 -->
+        <span
+          :key="`${item.id}-${item.count}`"
+          class="toast-progress"
+          :style="{ '--toast-duration': `${item.duration || 3200}ms` }"
+          aria-hidden="true"
+        />
       </div>
     </TransitionGroup>
   </div>

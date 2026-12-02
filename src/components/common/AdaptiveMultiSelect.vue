@@ -117,6 +117,9 @@ onBeforeUnmount(() => {
       <b>⌄</b>
     </button>
 
+    <!-- 手机端底部弹出多选层时的半透明遮罩（桌面端隐藏） -->
+    <div v-if="open" class="adaptive-select-backdrop" aria-hidden="true" @mousedown.prevent @click="closeMenu()" />
+
     <div v-if="open" class="adaptive-select-menu" role="listbox" aria-multiselectable="true">
       <input
         v-if="searchable"

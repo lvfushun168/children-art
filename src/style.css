@@ -5802,6 +5802,15 @@ textarea:focus,
   max-width: 1320px;
 }
 
+/* 教管看板顶栏：左侧切换维度，右侧放置日期步进器，避免指标卡折行时日期控件被底对齐压低。 */
+.supervision-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
 .supervision-tabs {
   display: inline-flex;
   gap: 4px;
@@ -5813,7 +5822,11 @@ textarea:focus,
 }
 
 .supervision-tabs button {
-  min-width: 120px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 112px;
   min-height: 38px;
   padding: 0 14px;
   border-radius: 7px;
@@ -5827,85 +5840,422 @@ textarea:focus,
   color: var(--color-surface-warm);
 }
 
-.supervision-toolbar {
-  display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  gap: 12px;
-  align-items: end;
+.supervision-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: #ffffff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.supervision-tabs button.active .supervision-tab-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: var(--color-surface-warm);
 }
 
 .supervision-date-field {
-  display: grid;
-  gap: 6px;
-  max-width: 300px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .supervision-date-field > span {
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .supervision-date-stepper {
   align-items: center;
   display: grid;
   gap: 6px;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(160px, 188px) auto auto;
+}
+
+.supervision-today-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.supervision-trend-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.supervision-period-pills {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 8px;
+  background: var(--color-surface-muted);
+}
+
+.supervision-period-pills button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-heading);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.supervision-period-pills button.active {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: 0 2px 6px rgba(16, 23, 57, 0.08);
+}
+
+.supervision-trend-teacher-filter {
+  min-width: 150px;
 }
 
 .supervision-toolbar-metrics,
+.supervision-trend-kpis,
 .supervision-month-summary {
   display: grid;
-  grid-template-columns: repeat(5, minmax(110px, 1fr));
   gap: 10px;
 }
 
+.supervision-toolbar-metrics {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.supervision-trend-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .supervision-toolbar-metrics article,
+.supervision-trend-kpis article,
 .supervision-month-summary article {
   display: grid;
   gap: 5px;
-  min-height: 72px;
+  min-height: 70px;
   padding: 12px 14px;
   border: 1px solid var(--color-border-soft);
-  border-radius: 8px;
+  border-top: 3px solid var(--color-border-strong);
+  border-radius: 9px;
   background: var(--color-surface);
 }
 
+.supervision-toolbar-metrics .kpi-card.tone-primary,
+.supervision-trend-kpis .kpi-card.tone-primary,
+.supervision-toolbar-metrics .kpi-card.tone-success,
+.supervision-trend-kpis .kpi-card.tone-success {
+  border-top-color: var(--color-primary);
+}
+
+.supervision-toolbar-metrics .kpi-card.tone-working,
+.supervision-trend-kpis .kpi-card.tone-working {
+  border-top-color: #4b7bec;
+}
+
+.supervision-toolbar-metrics .kpi-card.tone-accent,
+.supervision-trend-kpis .kpi-card.tone-accent {
+  border-top-color: var(--color-accent);
+}
+
+.supervision-toolbar-metrics .kpi-card.tone-danger,
+.supervision-trend-kpis .kpi-card.tone-danger {
+  border-top-color: var(--color-danger);
+}
+
+.supervision-toolbar-metrics .kpi-card.tone-danger.has-alert,
+.supervision-trend-kpis .kpi-card.tone-danger.has-alert {
+  border-color: color-mix(in srgb, var(--color-danger) 35%, transparent);
+  background: var(--color-danger-soft);
+}
+
+.supervision-toolbar-metrics .kpi-card.tone-danger.has-alert strong,
+.supervision-trend-kpis .kpi-card.tone-danger.has-alert strong {
+  color: var(--color-danger);
+}
+
 .supervision-toolbar-metrics span,
+.supervision-trend-kpis span,
 .supervision-month-summary span,
 .supervision-lesson-row small,
 .supervision-month-row small,
 .supervision-review-panel > small,
 .review-history-note span {
   color: var(--color-muted);
+  font-size: 13px;
 }
 
 .supervision-toolbar-metrics strong,
+.supervision-trend-kpis strong,
 .supervision-month-summary strong {
   color: var(--color-primary);
   font-size: 24px;
+  line-height: 1.15;
+}
+
+.supervision-today-visuals {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  gap: 12px;
+}
+
+.supervision-trend-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.supervision-chart-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.supervision-card-head,
+.supervision-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.echart-canvas {
+  width: 100%;
+  min-width: 0;
+}
+
+.supervision-chart-empty,
+.supervision-day-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 220px;
+  padding: 20px;
+  border: 1px dashed var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-subtle);
+  text-align: center;
+}
+
+.supervision-chart-empty.compact {
+  min-height: 180px;
+}
+
+.supervision-day-empty {
+  min-height: 148px;
+}
+
+.supervision-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.supervision-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.supervision-filter-pill button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.supervision-section {
+  display: grid;
+  gap: 10px;
 }
 
 .supervision-teacher-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
 }
 
 .supervision-teacher-card {
   display: grid;
-  gap: 8px;
-  min-height: 128px;
+  gap: 10px;
+  min-height: 112px;
   padding: 14px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--color-surface);
   color: var(--color-heading);
   text-align: left;
   box-shadow: var(--shadow-panel);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
-.supervision-teacher-card strong {
-  font-size: 24px;
+.supervision-teacher-card.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.supervision-teacher-card.has-exception {
+  border-color: color-mix(in srgb, var(--color-danger) 42%, transparent);
+}
+
+.supervision-teacher-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.supervision-teacher-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.supervision-teacher-identity span {
+  font-weight: 800;
+}
+
+.supervision-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-style: normal;
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.supervision-teacher-progress {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.supervision-teacher-progress strong {
+  font-size: 20px;
+}
+
+.supervision-teacher-progress span {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.supervision-teacher-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.supervision-mini-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.supervision-mini-tag.is-working {
+  background: var(--color-status-working-bg);
+  color: var(--color-status-working-text);
+}
+
+.supervision-mini-tag.is-danger {
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger-text);
+}
+
+.supervision-mini-tag.is-accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.supervision-mini-tag.is-muted {
+  background: var(--color-status-muted-bg);
+  color: var(--color-status-muted-text);
+}
+
+.supervision-ranking-list {
+  display: grid;
+  gap: 8px;
+}
+
+.supervision-ranking-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.5fr) 72px;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 9px;
+  background: var(--color-surface);
+  color: var(--color-heading);
+  text-align: left;
+}
+
+.supervision-ranking-row.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.supervision-ranking-teacher {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.supervision-ranking-progress {
+  display: grid;
+  gap: 6px;
+}
+
+.supervision-ranking-meta {
+  display: grid;
+  justify-items: end;
+}
+
+.supervision-ranking-meta em {
+  color: var(--color-primary);
+  font-style: normal;
+  font-weight: 900;
 }
 
 .supervision-teacher-card em,
@@ -5957,7 +6307,7 @@ textarea:focus,
 
 .supervision-lesson-main {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   min-width: 0;
@@ -5988,18 +6338,20 @@ textarea:focus,
 }
 
 .supervision-checkpoints span {
-  min-height: 24px;
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--color-status-muted-bg);
   color: var(--color-status-muted-text);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .supervision-checkpoints span.done {
-  background: var(--color-primary);
-  color: var(--color-surface-warm);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .supervision-review-state {
@@ -6267,10 +6619,24 @@ textarea:focus,
 }
 
 @media (max-width: 1120px) {
-  .supervision-toolbar,
+  .supervision-toolbar-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .supervision-trend-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .supervision-today-visuals,
+  .supervision-trend-split,
   .supervision-today-layout,
-  .monthly-review-layout {
+  .monthly-review-layout,
+  .supervision-ranking-row {
     grid-template-columns: 1fr;
+  }
+
+  .supervision-ranking-meta {
+    justify-items: start;
   }
 
   .supervision-review-panel {
@@ -6279,7 +6645,47 @@ textarea:focus,
 }
 
 @media (max-width: 760px) {
+  .supervision-head-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .supervision-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .supervision-tabs button {
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .supervision-date-field {
+    width: 100%;
+  }
+
+  .supervision-date-stepper {
+    flex: 1;
+    min-width: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .supervision-trend-controls {
+    width: 100%;
+  }
+
+  .supervision-trend-teacher-filter {
+    flex: 1;
+    min-width: 120px;
+  }
+
   .supervision-toolbar-metrics,
+  .supervision-trend-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .supervision-month-summary,
   .supervision-teacher-grid {
     grid-template-columns: 1fr;

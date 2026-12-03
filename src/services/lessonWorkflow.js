@@ -1,4 +1,5 @@
 import { sameId, toApiLessonStatus } from './mappers.js'
+import { dateRangeDays } from '../utils/scheduleCalendar.js'
 
 const lessonStatusLabel = {
   PENDING: '待处理',
@@ -106,6 +107,97 @@ export const summarizeSupervisionStats = (lessons = []) => {
     averageScore: scores.length ? Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10 : null,
     completionRate: deliverable.length ? Math.round((completed.length / deliverable.length) * 100) : 0
   }
+}
+
+/** 按日期范围生成教管看板每日趋势序列，空排课日期完成率记为 null 以便折线图平滑衔接 */
+export const buildSupervisionDailySeries = (lessons = [], dateFrom = '', dateTo = '') => {
+  const list = Array.isArray(lessons) ? lessons : []
+  const days = dateRangeDays(dateFrom, dateTo)
+  const grouped = new Map()
+  list.forEach((lesson) => {
+    const key = String(lesson?.dateValue || '')
+    if (!key) return
+    if (!grouped.has(key)) grouped.set(key, [])
+    grouped.get(key).push(lesson)
+  })
+  return days.map((dateValue) => {
+    const dayLessons = grouped.get(dateValue) || []
+    const stats = summarizeSupervisionStats(dayLessons)
+    return {
+      dateValue,
+      shortDate: dateValue.slice(5),
+      ...stats,
+      completionRateValue: stats.deliverableTotal ? stats.completionRate : null
+    }
+  })
+}
+
+/** 统计已完成课次的质量评分区间分布，供直方图展示 */
+export const buildSupervisionScoreDistribution = (lessons = []) => {
+  const buckets = [
+    { key: 'excellent', label: '9-10 分', count: 0, tone: 'primary' },
+    { key: 'good', label: '7-8 分', count: 0, tone: 'success' },
+    { key: 'fair', label: '5-6 分', count: 0, tone: 'warning' },
+    { key: 'low', label: '0-4 分', count: 0, tone: 'danger' },
+    { key: 'pending', label: '待评分', count: 0, tone: 'muted' }
+  ]
+  const byKey = new Map(buckets.map((bucket) => [bucket.key, bucket]))
+  const list = Array.isArray(lessons) ? lessons : []
+  list.forEach((lesson) => {
+    if (lesson?.status !== '已完成') return
+    const rawScore = lesson?.review?.score
+    const reviewed = lesson?.review?.status === '已评分'
+      && rawScore !== null
+      && rawScore !== undefined
+      && Number.isFinite(Number(rawScore))
+    if (!reviewed) {
+      byKey.get('pending').count += 1
+      return
+    }
+    const score = Number(rawScore)
+    if (score >= 9) byKey.get('excellent').count += 1
+    else if (score >= 7) byKey.get('good').count += 1
+    else if (score >= 5) byKey.get('fair').count += 1
+    else byKey.get('low').count += 1
+  })
+  return buckets
+}
+
+/** 汇总老师在当前统计集合下的课次交付与评分排行 */
+export const buildSupervisionTeacherRanking = (teachers = [], lessons = []) => {
+  const teacherMap = new Map()
+  ;(Array.isArray(teachers) ? teachers : [])
+    .filter((teacher) => teacher && teacher.role !== '管理员')
+    .forEach((teacher) => {
+      const name = String(teacher.name || '').trim()
+      if (!name) return
+      teacherMap.set(name, { teacher, lessons: [] })
+    })
+
+  ;(Array.isArray(lessons) ? lessons : []).forEach((lesson) => {
+    const name = String(lesson?.teacher || '').trim()
+    if (!name) return
+    if (!teacherMap.has(name)) {
+      teacherMap.set(name, {
+        teacher: { id: lesson?.teacherId || `teacher-${name}`, name, role: '老师' },
+        lessons: []
+      })
+    }
+    teacherMap.get(name).lessons.push(lesson)
+  })
+
+  return [...teacherMap.values()]
+    .map(({ teacher, lessons: teacherLessons }) => ({
+      teacher,
+      lessons: teacherLessons,
+      ...summarizeSupervisionStats(teacherLessons)
+    }))
+    .sort((left, right) =>
+      right.deliverableTotal - left.deliverableTotal
+      || right.total - left.total
+      || right.completionRate - left.completionRate
+      || String(left.teacher?.name || '').localeCompare(String(right.teacher?.name || ''), 'zh-CN')
+    )
 }
 
 /**

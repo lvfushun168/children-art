@@ -97,6 +97,7 @@ import { copyTextToClipboard } from '../services/clipboard'
 import { buildCurrentParentBlocks, copyParentRichContent } from '../services/richClipboard.js'
 import { mergeJobStream } from '../services/jobStream.js'
 import { loadAllPageItems } from '../utils/pagination'
+import { addDaysValue, rangeDayCount } from '../utils/scheduleCalendar'
 import {
   DEFAULT_BAIDU_BACKEND_BASE_URL,
   DEFAULT_BAIDU_FRONTEND_BASE_URL,
@@ -260,6 +261,11 @@ export function useDeliveryWorkflow() {
   const qualityReviews = reactive([])
   const terms = reactive([])
   const supervisionDashboard = reactive([])
+  const supervisionLessonDetails = reactive([])
+  const supervisionLoading = ref(false)
+  const supervisionLoadedRange = reactive({ dateFrom: '', dateTo: '' })
+  let supervisionLoadPromise = null
+  let supervisionLoadKey = ''
   const teacherArchives = reactive([])
   const providerCatalog = reactive({ cloud: [], wecom: [], ai: [], dingtalk: [] })
   const permissionCatalog = reactive([])
@@ -1237,11 +1243,28 @@ export function useDeliveryWorkflow() {
     if (!lessonId) return null
     return qualityReviews.find((review) => sameId(review.lessonId, lessonId)) || null
   }
+  // 根据课次列表摘要推算历史课次完成百分比，便于在非今日课次上回显进度。
+  const progressFromDeliverySummary = (status, detail) => {
+    if (['已完成', '无人到课'].includes(status)) return 100
+    const summary = detail?.deliverySummary
+    const attend = Number(summary?.attendedStudents || 0)
+    if (!attend) return 0
+    const done =
+      attend +
+      (Number(detail?.materialCount || 0) > 0 ? attend : 0) +
+      Math.min(attend, Number(summary?.artworkReady || 0)) +
+      (summary?.feedbackConfirmed ? attend : 0) +
+      (summary?.archived ? attend : 0)
+    return Math.min(100, Math.round((done / (attend * 5)) * 100))
+  }
+
   const supervisionLessonRecords = computed(() => {
     const dashboardByLesson = new Map(supervisionDashboard.map((item) => [String(item.lessonId), item]))
-    return lessonArchiveRecords.value.map((lesson) => {
-      const dashboard = dashboardByLesson.get(String(lesson.lessonId))
-      const currentReview = qualityReviewForLesson(lesson.lessonId)
+    const detailByLesson = new Map(supervisionLessonDetails.map((item) => [String(item.id), item]))
+    const seenLessonIds = new Set()
+
+    const resolveReview = (lessonId, dashboard, status) => {
+      const currentReview = qualityReviewForLesson(lessonId)
       const review = currentReview || dashboard?.review || (dashboard?.reviewId
         ? {
             id: dashboard.reviewId,
@@ -1254,21 +1277,80 @@ export function useDeliveryWorkflow() {
             version: dashboard.reviewVersion || 0
           }
         : null)
+      const reviewStatus = status === '已完成'
+        ? (review?.status || currentReview?.status || dashboard?.reviewStatus || '待评分')
+        : status === '无人到课'
+          ? '免评分'
+          : (dashboard?.status || '未完成')
+      return { review, reviewStatus }
+    }
+
+    const archiveRecordsList = lessonArchiveRecords.value.map((lesson) => {
+      if (lesson.lessonId) seenLessonIds.add(String(lesson.lessonId))
+      const dashboard = dashboardByLesson.get(String(lesson.lessonId))
+      const detail = detailByLesson.get(String(lesson.lessonId))
+      const { review, reviewStatus } = resolveReview(lesson.lessonId, dashboard, lesson.status)
       return {
         ...lesson,
-        className: dashboard?.className || lesson.className,
-        teacher: dashboard?.teacherName || lesson.teacher,
-        course: dashboard?.courseTitle || lesson.course,
+        time: lesson.time || detail?.time || '',
+        className: dashboard?.className || detail?.className || lesson.className,
+        teacher: dashboard?.teacherName || detail?.teacher || lesson.teacher,
+        course: dashboard?.courseTitle || detail?.course || lesson.course,
         review,
-        totalFeedbackReady: Boolean(lesson.totalFeedbackReady || dashboard?.totalFeedbackReady
-          || dashboard?.deliverySummary?.feedbackConfirmed),
-        reviewStatus: lesson.status === '已完成'
-          ? (review?.status || currentReview?.status || dashboard?.reviewStatus || '待评分')
-          : lesson.status === '无人到课'
-            ? '免评分'
-            : (dashboard?.status || '未完成')
+        totalFeedbackReady: Boolean(
+          lesson.totalFeedbackReady
+          || dashboard?.totalFeedbackReady
+          || dashboard?.deliverySummary?.feedbackConfirmed
+          || detail?.deliverySummary?.feedbackConfirmed
+        ),
+        reviewStatus
       }
     })
+
+    // 补全未出现在今日任务列表中的历史/周期教管课次，确保按日期与周期趋势统计完整。
+    const remoteOnlyList = supervisionDashboard
+      .filter((item) => item?.lessonId && !seenLessonIds.has(String(item.lessonId)))
+      .map((item) => {
+        const detail = detailByLesson.get(String(item.lessonId))
+        const status = item.lessonStatus || item.status || detail?.status || '待处理'
+        const { review, reviewStatus } = resolveReview(item.lessonId, item, status)
+        const summary = detail?.deliverySummary
+        const wheatRaw = detail?.wheat?.status || ''
+        const wheatStatus = wheatRaw === 'CONFIRMED'
+          ? '已确认'
+          : wheatRaw === 'EXEMPTED'
+            ? '已免除'
+            : wheatRaw === 'PENDING'
+              ? '待确认'
+              : (status === '无人到课' ? '已免除' : '待确认')
+        return {
+          id: `supervision-${item.lessonId}`,
+          source: 'supervision',
+          lessonId: item.lessonId,
+          dateValue: item.dateValue || detail?.dateValue || '',
+          date: item.date || detail?.date || displayDate(item.dateValue),
+          time: detail?.time || item.time || '',
+          classId: item.classId || detail?.classId || null,
+          className: item.className || detail?.className || '班级',
+          teacherId: item.teacherId || detail?.teacherId || null,
+          teacher: item.teacherName || detail?.teacher || '',
+          course: item.courseTitle || detail?.course || '课程主题',
+          lessonType: item.lessonType || detail?.lessonType || '其他',
+          status,
+          progress: progressFromDeliverySummary(status, detail),
+          materials: Number(detail?.materialCount || 0) > 0 ? new Array(Number(detail.materialCount)).fill({}) : [],
+          worksCount: Number(summary?.artworkReady || 0),
+          totalFeedbackReady: Boolean(item.totalFeedbackReady || summary?.feedbackConfirmed),
+          shareReadyCount: Number(summary?.shareReady || 0),
+          archivedCount: summary?.archived || status === '已完成' ? 1 : 0,
+          wheatStatus,
+          cloudArchiveStatus: summary?.archived || status === '已完成' ? '已归档' : '待上传',
+          review,
+          reviewStatus
+        }
+      })
+
+    return [...archiveRecordsList, ...remoteOnlyList]
   })
   const pendingQualityReviews = computed(() =>
     supervisionLessonRecords.value.filter((lesson) => lesson.lessonId && lesson.status === '已完成' && lesson.review?.status !== '已评分')
@@ -5556,6 +5638,112 @@ export function useDeliveryWorkflow() {
     }
   }
 
+  const mergeSupervisionRange = (target, incoming, dateFrom, dateTo, keyFor) => {
+    const byKey = new Map()
+    target.forEach((item) => {
+      const key = keyFor(item)
+      const dateValue = item?.dateValue || ''
+      // 刷新某日期区间时清除该区间内的旧记录，同时保留区间外已回填的已完成待评课次。
+      const insideRange = dateValue && (!dateFrom || dateValue >= dateFrom) && (!dateTo || dateValue <= dateTo)
+      if (key && !insideRange) byKey.set(key, item)
+    })
+    incoming.forEach((item) => {
+      const key = keyFor(item)
+      if (key) byKey.set(key, item)
+    })
+    replaceReactive(target, [...byKey.values()])
+  }
+
+  /**
+   * 按日期区间加载教管看板数据，并同步补齐课次详情（时间/检查点）与在职老师列表。
+   * 仅将 /supervision/lessons 设为必选源，避免仅有质量督导权限的账号被课次接口拦截。
+   */
+  const loadSupervisionData = async ({ dateFrom, dateTo, force = false } = {}) => {
+    if (!isLoggedIn.value) return null
+    const scopeGeneration = campusScopeGeneration
+    const today = localTodayValue()
+    const defaultTo = supervisionLoadedRange.dateTo || today
+    const defaultFrom = supervisionLoadedRange.dateFrom || addDaysValue(today, -29)
+    const targetTo = dateTo || defaultTo
+    const targetFrom = dateFrom || defaultFrom
+
+    const alreadyCovered = !force
+      && supervisionLoadedRange.dateFrom
+      && supervisionLoadedRange.dateTo
+      && supervisionLoadedRange.dateFrom <= targetFrom
+      && supervisionLoadedRange.dateTo >= targetTo
+    if (alreadyCovered) return supervisionDashboard
+
+    let fetchFrom = targetFrom
+    let fetchTo = targetTo
+    if (!force && supervisionLoadedRange.dateFrom && supervisionLoadedRange.dateTo) {
+      const minFrom = supervisionLoadedRange.dateFrom < targetFrom ? supervisionLoadedRange.dateFrom : targetFrom
+      const maxTo = supervisionLoadedRange.dateTo > targetTo ? supervisionLoadedRange.dateTo : targetTo
+      if (rangeDayCount(minFrom, maxTo) <= 120) {
+        fetchFrom = minFrom
+        fetchTo = maxTo
+      }
+    }
+
+    const requestKey = `${fetchFrom}:${fetchTo}`
+    if (!force && supervisionLoadPromise && supervisionLoadKey === requestKey) {
+      return supervisionLoadPromise
+    }
+
+    const includeCompletedBackfill = !supervisionLoadedRange.dateFrom || force
+    const load = (async () => {
+      supervisionLoading.value = true
+      try {
+        const [supervisionPage, lessonsSettled, teachersSettled, completedSettled] = await Promise.all([
+          loadAllPageItems(api.m6.supervision, mapSupervisionLesson, { dateFrom: fetchFrom, dateTo: fetchTo }, 200),
+          Promise.allSettled([
+            loadAllPageItems(api.lessons.list, mapLesson, { dateFrom: fetchFrom, dateTo: fetchTo }, 200)
+          ]).then(([res]) => (res.status === 'fulfilled' ? res.value : null)),
+          teachers.length
+            ? Promise.resolve(null)
+            : Promise.allSettled([
+                loadAllPageItems(api.master.teachers, mapTeacher, { archiveState: 'ACTIVE' }, 200)
+              ]).then(([res]) => (res.status === 'fulfilled' ? res.value : null)),
+          includeCompletedBackfill
+            ? Promise.allSettled([
+                api.m6.supervision({ lessonStatus: 'COMPLETED', page: 1, pageSize: 200 })
+              ]).then(([res]) => (res.status === 'fulfilled' ? mapPage(res.value, mapSupervisionLesson) : null))
+            : Promise.resolve(null)
+        ])
+        if (scopeGeneration !== campusScopeGeneration) return null
+
+        const mergedSupervision = [...(completedSettled?.items || []), ...(supervisionPage?.items || [])]
+        mergeSupervisionRange(supervisionDashboard, mergedSupervision, fetchFrom, fetchTo, (item) => String(item?.lessonId || ''))
+        if (lessonsSettled?.items) {
+          mergeSupervisionRange(supervisionLessonDetails, lessonsSettled.items, fetchFrom, fetchTo, (item) => String(item?.id || ''))
+        }
+        if (teachersSettled?.items && !teachers.length) {
+          replaceReactive(teachers, teachersSettled.items)
+          updateListPageMeta('teachers', { page: 1, pageSize: 200, total: teachersSettled.total })
+        }
+        Object.assign(supervisionLoadedRange, { dateFrom: fetchFrom, dateTo: fetchTo })
+        updateListPageMeta('supervision', {
+          page: 1,
+          pageSize: 200,
+          total: supervisionDashboard.length
+        })
+        return supervisionDashboard
+      } finally {
+        if (scopeGeneration === campusScopeGeneration) {
+          supervisionLoading.value = false
+          if (supervisionLoadPromise === load) {
+            supervisionLoadPromise = null
+            supervisionLoadKey = ''
+          }
+        }
+      }
+    })()
+
+    supervisionLoadPromise = load
+    supervisionLoadKey = requestKey
+    return load
+  }
+
   const pagePromises = new Map()
   const loadPageData = async (pageName, { force = false } = {}) => {
     if (!isLoggedIn.value) return null
@@ -5623,10 +5811,8 @@ export function useDeliveryWorkflow() {
           case 'courseware': await loadCoursewareFolders(null, { force }); break
           case 'externalLinks': await loadDirectoryPage('externalLinks', { page: 1, pageSize: 20 }); break
           case 'supervision': {
-            const page = mapPage(await api.m6.supervision({ page: 1, pageSize: 20 }), mapSupervisionLesson)
+            await loadSupervisionData({ force })
             if (scopeGeneration !== campusScopeGeneration) return null
-            replaceReactive(supervisionDashboard, page.items)
-            updateListPageMeta('supervision', page)
             break
           }
           case 'archives': await loadDirectoryPage('archiveRecords', { page: 1, pageSize: 20, sourceType: 'ALL' }); break
@@ -5738,10 +5924,14 @@ export function useDeliveryWorkflow() {
       archiveRecords, communicationRecords, extraTaskArchives, extraTaskWorks,
       externalLinks, wheatTraces, todos, cloudArchiveTodos, pendingReviewQueue,
       importBatches, importPreviewRows, qualityReviews, terms, supervisionDashboard,
-      teacherArchives, studentProfileFields, wecomSendTasks, templates.image,
+      supervisionLessonDetails, teacherArchives, studentProfileFields, wecomSendTasks, templates.image,
       templates.comment, classTypes, settings, providerGroups, wecomGroups,
       aiCallLogStore, statusChangeLogs, archiveEditLogs
     ].forEach((collection) => replaceReactive(collection))
+    supervisionLoading.value = false
+    Object.assign(supervisionLoadedRange, { dateFrom: '', dateTo: '' })
+    supervisionLoadPromise = null
+    supervisionLoadKey = ''
 
     Object.values(providerCatalog).forEach((collection) => replaceReactive(collection))
     Object.keys(studentProfiles).forEach((key) => delete studentProfiles[key])
@@ -5994,6 +6184,11 @@ export function useDeliveryWorkflow() {
     replaceReactive(qualityReviews)
     replaceReactive(terms)
     replaceReactive(supervisionDashboard)
+    replaceReactive(supervisionLessonDetails)
+    supervisionLoading.value = false
+    Object.assign(supervisionLoadedRange, { dateFrom: '', dateTo: '' })
+    supervisionLoadPromise = null
+    supervisionLoadKey = ''
     replaceReactive(permissionCatalog)
     replaceReactive(campuses)
     replaceReactive(identityUsers)
@@ -10834,6 +11029,9 @@ export function useDeliveryWorkflow() {
     ensurePageData: loadPageData,
     loadShellData,
     loadScheduleLessons,
+    loadSupervisionData,
+    supervisionLoading,
+    supervisionLoadedRange,
     loadLessonWorkspace,
     loadTemplates,
     pageLoading,

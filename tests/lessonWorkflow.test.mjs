@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  buildSupervisionDailySeries,
+  buildSupervisionScoreDistribution,
+  buildSupervisionTeacherRanking,
   finishArchiveAndExit,
   isAllStudentsAbsent,
   isLessonArchiveComplete,
@@ -221,6 +224,53 @@ test('excludes no-attendance lessons from completion rate denominator in supervi
   assert.equal(allCanceledStats.deliverableTotal, 0)
   assert.equal(allCanceledStats.noAttendance, 1)
   assert.equal(allCanceledStats.completionRate, 0)
+})
+
+test('builds supervision daily series, score distribution and teacher ranking', () => {
+  const lessons = [
+    { dateValue: '2026-12-01', teacher: '林老师', status: '已完成', review: { status: '已评分', score: 9.5 } },
+    { dateValue: '2026-12-01', teacher: '张老师', status: '处理中', review: null },
+    { dateValue: '2026-12-02', teacher: '林老师', status: '无人到课', review: null },
+    { dateValue: '2026-12-03', teacher: '林老师', status: '已完成', review: { status: '待评分', score: null } },
+    { dateValue: '2026-12-03', teacher: '王老师', status: '已完成', review: { status: '已评分', score: 7.5 } }
+  ]
+
+  // 验证每日趋势序列：无应交付课次的日期（如 12-02 仅无人到课）完成率记为 null。
+  const daily = buildSupervisionDailySeries(lessons, '2026-12-01', '2026-12-03')
+  assert.equal(daily.length, 3)
+  assert.equal(daily[0].shortDate, '12-01')
+  assert.equal(daily[0].completionRateValue, 50)
+  assert.equal(daily[0].averageScore, 9.5)
+  assert.equal(daily[1].noAttendance, 1)
+  assert.equal(daily[1].completionRateValue, null)
+  assert.equal(daily[2].completionRateValue, 100)
+  assert.equal(daily[2].pendingReview, 1)
+
+  // 验证质量评分区间直方图分桶。
+  const buckets = buildSupervisionScoreDistribution(lessons)
+  const bucketMap = Object.fromEntries(buckets.map((item) => [item.key, item.count]))
+  assert.deepEqual(bucketMap, {
+    excellent: 1,
+    good: 1,
+    fair: 0,
+    low: 0,
+    pending: 1
+  })
+
+  // 验证老师排行：包含管理员过滤及课次缺失老师兜底合并。
+  const ranking = buildSupervisionTeacherRanking(
+    [
+      { id: '1', name: '张老师', role: '老师' },
+      { id: '2', name: '林老师', role: '老师' },
+      { id: '3', name: '教务主管', role: '管理员' }
+    ],
+    lessons
+  )
+  assert.equal(ranking.length, 3)
+  assert.equal(ranking[0].teacher.name, '林老师')
+  assert.equal(ranking[0].deliverableTotal, 2)
+  assert.equal(ranking.some((item) => item.teacher.name === '王老师'), true)
+  assert.equal(ranking.some((item) => item.teacher.name === '教务主管'), false)
 })
 
 test('resolves teacher effect title preferring single-lesson course and topic over class package category', () => {

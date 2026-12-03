@@ -472,13 +472,12 @@ export function useDeliveryWorkflow() {
     if (useInitialSeed) return []
 
     return (targetClass?.studentIds || []).map((studentId) => {
-      const student = students.find((item) => sameId(item.id, studentId))
-      const isAbsent = student?.status === '请假'
       return {
         id: studentId,
         lessonId: task.id,
         studentId,
-        attendance: isAbsent ? '请假' : '到课',
+        // 班级名单只代表应到学生，不能在远端出勤记录加载前视为已到课。
+        attendance: '未标记',
         originalImage: '',
         processedImage: '',
         imageProcessStatus: '未处理',

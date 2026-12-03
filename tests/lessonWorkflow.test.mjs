@@ -13,7 +13,7 @@ import {
   studentDeliveryReadiness,
   summarizeSupervisionStats
 } from '../src/services/lessonWorkflow.js'
-import { mapClass, mapCourse, mapCourseCategory, mapLesson, mapWheat, toApiLessonStatus } from '../src/services/mappers.js'
+import { mapAttendance, mapClass, mapCloudArchiveBatch, mapCourse, mapCourseCategory, mapLesson, mapSharePage, mapWheat, toApiLessonStatus } from '../src/services/mappers.js'
 
 test('allows archive preparation only for processing lessons', () => {
   assert.deepEqual(lessonArchiveGuard('PROCESSING'), {
@@ -320,4 +320,53 @@ test('maps course categories separately from single-lesson courses on classes an
   assert.equal(mappedLesson.courseCategoryName, '综合视觉素养课（美术）')
   assert.equal(mappedLesson.courseId, null)
   assert.equal(mappedLesson.courseTitle, '')
+})
+
+test('maps temporary attendance flag, pending auto-republish share state, and invalidated cloud batch', () => {
+  const tempAttendance = mapAttendance({
+    id: '101',
+    lessonId: '202',
+    studentId: '303',
+    studentName: '临时生',
+    status: 'ATTENDED',
+    rosterSource: 'TEMPORARY',
+    temporary: true,
+    version: 1
+  })
+  assert.equal(tempAttendance.attendance, '到课')
+  assert.equal(tempAttendance.rosterSource, 'TEMPORARY')
+  assert.equal(tempAttendance.isTemporary, true)
+
+  const regularAttendance = mapAttendance({
+    id: '102',
+    lessonId: '202',
+    studentId: '304',
+    studentName: '原班生',
+    status: 'ATTENDED',
+    version: 1
+  })
+  assert.equal(regularAttendance.rosterSource, 'CLASS_ROSTER')
+  assert.equal(regularAttendance.isTemporary, false)
+
+  const share = mapSharePage({
+    id: '401',
+    lessonId: '202',
+    status: 'REVOKED',
+    pendingAutoRepublish: true,
+    revokedReason: '出勤名单变更，旧发布展示页已过期，待自动更新发布',
+    version: 3
+  })
+  assert.equal(share.statusCode, 'REVOKED')
+  assert.equal(share.pendingAutoRepublish, true)
+
+  const batch = mapCloudArchiveBatch({
+    id: '501',
+    lessonId: '202',
+    status: 'SUCCEEDED',
+    rosterInvalidated: true,
+    rosterInvalidatedReason: '出勤名单变更，请重新同步网盘',
+    version: 2
+  })
+  assert.equal(batch.rosterInvalidated, true)
+  assert.equal(batch.rosterInvalidatedReason, '出勤名单变更，请重新同步网盘')
 })

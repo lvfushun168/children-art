@@ -1450,7 +1450,7 @@ export function useDeliveryWorkflow() {
   const confirmedDeliveryCount = (rows = []) => rows.filter(isDeliveryConfirmed).length
 
   const counts = computed(() => ({
-    total: classStudents.value.length,
+    total: sessionStudents.value.length,
     attendanceConfirmed: sessionStudents.value.length > 0 && sessionStudents.value.every(isAttendanceMarked),
     attend: sessionStudents.value.filter((item) => item.attendance === '到课').length,
     matched: sessionStudents.value.filter((item) => item.attendance === '到课' && item.imageMatched).length,
@@ -1657,7 +1657,7 @@ export function useDeliveryWorkflow() {
         title: '学生作品与照片百度归档',
         meta: studentArchivePathPreview.value,
         action: '上传到网盘',
-        required: false,
+        required: Boolean(cloudArchiveRule.required || activeWorkspace.value.cloudBatch?.rosterInvalidated),
         item: archiveChecklist.value.studentCloudArchive
       },
       {
@@ -3209,6 +3209,10 @@ export function useDeliveryWorkflow() {
       }
     }
     currentStep.value = next
+    // 进入第 4 步（家长展示）或第 5 步（发送与归档）时，若展示页因名单变更处于待自动更新发布则静默更新
+    if (next === 3 || next === 4) {
+      void remoteAutoRepublishIfPending(activeTask.value?.id)
+    }
     return true
   }
 
@@ -4019,6 +4023,9 @@ export function useDeliveryWorkflow() {
   }[value] || value || '待处理')
   const cloudBatchDetail = (batch) => {
     if (!batch) return ''
+    if (batch.rosterInvalidated) {
+      return batch.rosterInvalidatedReason || '出勤名单已变更，请重新同步网盘'
+    }
     const status = String(batch.status || '').toUpperCase()
     const attempt = String(batch.syncAttemptStatus || '').toUpperCase()
     if (status === 'SUCCEEDED' && attempt === 'FAILED') {
@@ -4251,6 +4258,8 @@ export function useDeliveryWorkflow() {
         artworkTitle: rowArtworks[0]?.artworkTitle || '',
         studentArchived: Boolean(attendanceRow.studentArchived),
         attendance: attendanceRow.attendance,
+        rosterSource: attendanceRow.rosterSource || 'CLASS_ROSTER',
+        isTemporary: Boolean(attendanceRow.isTemporary),
         attendanceVersion: attendanceRow.version,
         note: attendanceRow.note || '',
         record: feedback?.classroomRecord || '',
@@ -4355,6 +4364,9 @@ export function useDeliveryWorkflow() {
       markShareDraftDirty(lesson.id)
     }
     const activeRow = rows.find((row) => sameId(row.studentId, workspace.activeStudentId)) || rows.find((row) => row.attendance === '到课')
+    if (workspace.activeStudentId && !rows.some((row) => sameId(row.studentId, workspace.activeStudentId))) {
+      workspace.activeStudentId = activeRow?.studentId || null
+    }
     if (!activeRow?.artworks?.some((artwork) => sameId(artwork.artworkId, workspace.activeArtworkId))) {
       workspace.activeArtworkId = activeRow?.artworks?.[0]?.artworkId || null
     }
@@ -4379,7 +4391,8 @@ export function useDeliveryWorkflow() {
       },
       studentCloudArchive: {
         ...workspace.archiveChecklist.studentCloudArchive,
-        status: cloudBatch ? (cloudBatch.status === 'SUCCEEDED' ? '已同步' : statusForArchiveItem(cloudBatch.status))
+        status: cloudBatch
+          ? (cloudBatch.rosterInvalidated ? '待重新同步' : (cloudBatch.status === 'SUCCEEDED' ? '已同步' : statusForArchiveItem(cloudBatch.status)))
           : statusForArchiveItem(cloudJobs.find((job) => job.required || ['LESSON_ASSET', 'ARCHIVE_RECORD', 'TEACHER_EFFECT'].includes(job.sourceType))?.status),
         syncAttemptStatus: cloudBatch?.syncAttemptStatus || '',
         detail: cloudBatch ? cloudBatchDetail(cloudBatch) : workspace.archiveChecklist.studentCloudArchive.detail || ''
@@ -4585,12 +4598,29 @@ export function useDeliveryWorkflow() {
     if (!batchId) return null
     payload.batchId = batchId
     const workspace = ensureLessonWorkspace(tasks.find((task) => sameId(task.id, lessonId)) || { id: lessonId })
-    workspace.cloudBatch = { ...(workspace.cloudBatch || {}), ...payload }
+    const sameBatch = sameId(workspace.cloudBatch?.batchId, batchId)
+    workspace.cloudBatch = {
+      ...(sameBatch ? (workspace.cloudBatch || {}) : {}),
+      ...payload,
+      rosterInvalidated: payload.rosterInvalidated !== undefined
+        ? Boolean(payload.rosterInvalidated)
+        : (sameBatch ? Boolean(workspace.cloudBatch?.rosterInvalidated) : false),
+      rosterInvalidatedReason: payload.rosterInvalidatedReason !== undefined
+        ? (payload.rosterInvalidatedReason || '')
+        : (sameBatch ? (workspace.cloudBatch?.rosterInvalidatedReason || '') : '')
+    }
     workspace.cloudProgress = workspace.cloudBatch
     const status = String(payload.status || '').toUpperCase()
     const attempt = String(payload.syncAttemptStatus || (status === 'SUCCEEDED' ? 'SUCCEEDED' : status)).toUpperCase()
     workspace.cloudBatch.syncAttemptStatus = attempt
-    if (status === 'SUCCEEDED') {
+    if (workspace.cloudBatch.rosterInvalidated) {
+      workspace.archiveChecklist.studentCloudArchive = {
+        ...workspace.archiveChecklist.studentCloudArchive,
+        status: '待重新同步',
+        syncAttemptStatus: attempt,
+        detail: workspace.cloudBatch.rosterInvalidatedReason || '出勤名单已变更，请重新同步网盘'
+      }
+    } else if (status === 'SUCCEEDED') {
       workspace.archiveChecklist.studentCloudArchive = {
         ...workspace.archiveChecklist.studentCloudArchive,
         status: '已同步',
@@ -4675,7 +4705,8 @@ export function useDeliveryWorkflow() {
   const ensureCloudArchiveBatch = async (lessonId, { waitForCompletion = false, providerConfigId = null } = {}) => {
     const workspace = ensureLessonWorkspace(tasks.find((task) => sameId(task.id, lessonId)) || { id: lessonId })
     const current = workspace.cloudBatch
-    if (current?.batchId && ['FAILED', 'PARTIAL_FAILED'].includes(String(current.status).toUpperCase())) {
+    const invalidated = Boolean(current?.rosterInvalidated)
+    if (current?.batchId && !invalidated && ['FAILED', 'PARTIAL_FAILED'].includes(String(current.status).toUpperCase())) {
       const retried = await runRemote('正在重试网盘归档...', () => api.m5.retryCloudBatch(current.batchId,
         createIdempotencyKey(`cloud-archive-batch-retry:${current.batchId}`)), '')
       if (!retried) return null
@@ -4683,13 +4714,14 @@ export function useDeliveryWorkflow() {
       const watcher = watchCloudArchiveBatch(retried.id || retried.batchId || current.batchId, lessonId)
       return waitForCompletion && !cloudBatchTerminal(retried) ? watcher.promise : retried
     }
-    if (current?.batchId) {
+    if (current?.batchId && !invalidated) {
       const watcher = watchCloudArchiveBatch(current.batchId, lessonId)
       return waitForCompletion && !cloudBatchTerminal(current) ? watcher.promise : current
     }
-    const selectedProviderConfigId = providerConfigId && !String(providerConfigId).startsWith('provider-')
+    const candidateProviderId = providerConfigId && !String(providerConfigId).startsWith('provider-')
       ? providerConfigId
-      : await requestCloudProvider(lessonId)
+      : (invalidated && current?.providerConfigId ? current.providerConfigId : null)
+    const selectedProviderConfigId = candidateProviderId || await requestCloudProvider(lessonId)
     if (!selectedProviderConfigId) return null
     const result = await runRemote('正在创建网盘归档...', () => api.m5.cloudArchiveBatch(lessonId, {
       providerConfigId: selectedProviderConfigId,
@@ -6142,6 +6174,118 @@ export function useDeliveryWorkflow() {
     if (!result) return false
     await refreshRemoteLesson(activeTask.value.id)
     return true
+  }
+
+  // 将选中的已有学生合入本地学生目录缓存，避免跨页搜索加入的学生在列表/卡片中缺少信息
+  const mergeStudentCatalogEntry = (student) => {
+    if (!student?.id) return
+    const existingIndex = students.findIndex((item) => sameId(item.id, student.id))
+    if (existingIndex >= 0) {
+      students.splice(existingIndex, 1, { ...students[existingIndex], ...student })
+    } else {
+      students.push(student)
+    }
+  }
+
+  // 在处理中课次第二步搜索可临时加入的已有学生，范围与新建临时课保持一致（未归档且为在读或请假）
+  const searchTemporaryStudentCandidates = async (keyword = '') => {
+    const query = String(keyword || '').trim()
+    const result = await api.master.students({
+      query: query || undefined,
+      archiveState: 'ACTIVE',
+      page: 1,
+      pageSize: 100
+    })
+    const mapped = mapPage(result, mapStudent).items
+      .filter((student) => !student.archived && ['在读', '请假'].includes(student.status))
+    mapped.forEach(mergeStudentCatalogEntry)
+    return mapped
+  }
+
+  // 在处理中课次点名阶段临时加入已有学生（默认到课），并同步更新下游发送/展示/网盘状态
+  const remoteAddTemporaryStudent = async (student) => {
+    const task = activeTask.value
+    if (!task?.id || !student?.id) return false
+    if (task.status !== '处理中') {
+      notify('只有正在处理中的课次可以临时加入学生', 'warning')
+      return false
+    }
+    mergeStudentCatalogEntry(student)
+    const workspacePayload = await runRemote(
+      '正在临时加入学生...',
+      () => api.lessons.addTemporaryStudent(task.id, {
+        studentId: String(student.id),
+        version: task.version
+      }),
+      `已临时加入：${student.name}（默认到课）`
+    )
+    if (!workspacePayload) return false
+    await applyRemoteLesson(task.id, workspacePayload)
+    lessonWorkspaceLoaded.add(String(task.id))
+    parentSendChecklist.value = { lessonId: null, students: [] }
+    if (currentStep.value === 4) {
+      await remoteLoadParentSendChecklist().catch(() => {})
+    }
+    await Promise.all([
+      invalidateResource('lessons.today'),
+      invalidateResource('lessons.schedule'),
+      invalidateResource('workbench.summary')
+    ])
+    return true
+  }
+
+  // 从处理中课次移除临时加入的学生，连带清理该生关联的作品、记录并触发下游状态更新
+  const remoteRemoveTemporaryStudent = async (row) => {
+    const task = activeTask.value
+    if (!task?.id || !row?.studentId) return false
+    if (task.status !== '处理中') {
+      notify('只有正在处理中的课次可以移除临时学生', 'warning')
+      return false
+    }
+    if (!row.isTemporary) {
+      notify('只能移除点名时临时加入的学生，班级学生请使用请假或旷课', 'warning')
+      return false
+    }
+    const workspacePayload = await runRemote(
+      '正在移除临时学生...',
+      () => api.lessons.removeTemporaryStudent(task.id, row.studentId, {
+        version: task.version,
+        attendanceVersion: row.attendanceVersion || undefined
+      }),
+      '已移除临时学生并清理相关数据'
+    )
+    if (!workspacePayload) return false
+    await applyRemoteLesson(task.id, workspacePayload)
+    lessonWorkspaceLoaded.add(String(task.id))
+    parentSendChecklist.value = { lessonId: null, students: [] }
+    if (currentStep.value === 4) {
+      await remoteLoadParentSendChecklist().catch(() => {})
+    }
+    await Promise.all([
+      invalidateResource('lessons.today'),
+      invalidateResource('lessons.schedule'),
+      invalidateResource('workbench.summary')
+    ])
+    return true
+  }
+
+  // 当旧发布展示页因名单变更过期时，在条件重新满足后自动无感更新发布页面
+  const remoteAutoRepublishIfPending = async (lessonId = activeTask.value?.id) => {
+    if (!lessonId || isLessonClosed(activeTask.value?.status)) return false
+    const workspace = ensureLessonWorkspace(tasks.find((task) => sameId(task.id, lessonId)) || { id: lessonId })
+    if (!workspace?.sharePage?.pendingAutoRepublish) return false
+    try {
+      const result = await api.parent.autoRepublish(lessonId)
+      if (!sameId(activeTask.value?.id, lessonId) || !result) return false
+      const mapped = mapSharePage(result)
+      workspace.sharePage = mergeSharePageForWorkspace(workspace, mapped)
+      workspace.studentDeliveries.forEach((item) => {
+        item.shareReady = mapped.statusCode === 'PUBLISHED'
+      })
+      return mapped.statusCode === 'PUBLISHED'
+    } catch {
+      return false
+    }
   }
 
   const remoteToggleMaterialVisible = async (material) => {
@@ -8174,7 +8318,7 @@ export function useDeliveryWorkflow() {
       notify(`发布失败：${feedbackReady.detail || '总课评准备失败，请重试'}`)
       return false
     }
-    if (!sharePage.value?.publishedVersion) {
+    if (sharePage.value?.statusCode !== 'PUBLISHED') {
       if (!(await remoteGenerateSharePages({ feedbackPrepared: true }))) return false
     }
     let configuration
@@ -8462,7 +8606,7 @@ export function useDeliveryWorkflow() {
     if (key !== 'studentCloudArchive') return false
     let current = activeWorkspace.value.cloudBatch
     if (current?.batchId && isBaiduCloudBatch(current) && current.status === 'SUCCEEDED'
-      && !cloudBatchIsWorking(current)) {
+      && !current.rosterInvalidated && !cloudBatchIsWorking(current)) {
       const result = await runRemote(
         isCloudOverwriteFailed(current) ? '正在重新上传到百度网盘...' : '正在重新上传到百度网盘...',
         () => api.m5.resyncCloudBatch(current.batchId, { version: current.version },
@@ -10525,6 +10669,10 @@ export function useDeliveryWorkflow() {
     logout: remoteLogout,
     savePreferences: remoteSavePreferences,
     setAttendance: remoteSetAttendance,
+    searchTemporaryStudentCandidates,
+    addTemporaryStudent: remoteAddTemporaryStudent,
+    removeTemporaryStudent: remoteRemoveTemporaryStudent,
+    autoRepublishSharePage: remoteAutoRepublishIfPending,
     toggleMaterialVisible: remoteToggleMaterialVisible,
     renameLessonMaterial: remoteRenameLessonMaterial,
     addMaterial: remoteUploadLessonMaterial,

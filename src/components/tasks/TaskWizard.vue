@@ -55,6 +55,15 @@ const quickCourseDraft = reactive({
   goal: '',
   reference: ''
 })
+// 第二步点名阶段临时加入学生弹窗状态与可操作权限判断
+const showTemporaryStudentModal = ref(false)
+const temporaryStudentKeyword = ref('')
+const temporaryStudentLoading = ref(false)
+const temporaryStudentSubmitting = ref(false)
+const temporaryStudentCandidates = ref([])
+const temporaryStudentError = ref('')
+let temporaryStudentSearchTimer = null
+const temporaryStudentCount = computed(() => (props.state.sessionStudents || []).filter((item) => item.isTemporary).length)
 const boundCourseTitle = computed(() => {
   const task = props.state.activeTask || {}
   const matched = (props.state.courses || []).find((item) => sameId(item.id, task.courseId))
@@ -212,6 +221,8 @@ const goToStep = (index) => props.state.goToStep?.(index) ?? (props.state.curren
 // 头部进度：还没排出勤时进度没有意义，不显示；已结束或全员请假/旷课时展示对应进度。
 const lessonDone = computed(() => ['已完成', '无人到课'].includes(props.state.activeTask?.status))
 const lessonNoAttendance = computed(() => props.state.activeTask?.status === '无人到课')
+// 严格仅允许处于“处理中”状态的课次在点名阶段临时增减学生
+const canManageTemporaryRoster = computed(() => props.state.activeTask?.status === '处理中' && Boolean(props.state.canEditLessons) && !lessonDone.value && !lessonNoAttendance.value)
 const showLessonProgress = computed(() => lessonDone.value || Boolean(props.state.allStudentsAbsent) || (props.state.attendingRows?.length || 0) > 0)
 const lessonProgress = computed(() => lessonDone.value ? 100 : Math.max(0, Math.min(100, Number(props.state.taskProgress) || 0)))
 const noAttendanceBreakdown = computed(() => {
@@ -581,6 +592,80 @@ const handleMaterialReplace = async (files, material, category) => {
   if (!file || !material) return
   await props.state.replaceLessonMaterial(material, file, category)
 }
+const loadTemporaryStudentCandidates = async (keyword = temporaryStudentKeyword.value) => {
+  temporaryStudentLoading.value = true
+  temporaryStudentError.value = ''
+  try {
+    if (typeof props.state.searchTemporaryStudentCandidates === 'function') {
+      temporaryStudentCandidates.value = await props.state.searchTemporaryStudentCandidates(keyword)
+    } else {
+      const normalized = String(keyword || '').trim().toLowerCase()
+      temporaryStudentCandidates.value = (props.state.students || [])
+        .filter((student) => !student.archived && ['在读', '请假'].includes(student.status))
+        .filter((student) => !normalized || `${student.name} ${student.parent || ''} ${student.phone || ''}`.toLowerCase().includes(normalized))
+    }
+  } catch (error) {
+    temporaryStudentError.value = error?.message || '学生列表加载失败，请重试'
+  } finally {
+    temporaryStudentLoading.value = false
+  }
+}
+const openTemporaryStudentModal = () => {
+  if (!canManageTemporaryRoster.value) return
+  temporaryStudentKeyword.value = ''
+  temporaryStudentError.value = ''
+  showTemporaryStudentModal.value = true
+  void loadTemporaryStudentCandidates('')
+}
+const closeTemporaryStudentModal = () => {
+  if (temporaryStudentSearchTimer) {
+    clearTimeout(temporaryStudentSearchTimer)
+    temporaryStudentSearchTimer = null
+  }
+  showTemporaryStudentModal.value = false
+}
+const handleTemporaryStudentSearch = () => {
+  if (temporaryStudentSearchTimer) clearTimeout(temporaryStudentSearchTimer)
+  temporaryStudentSearchTimer = setTimeout(() => {
+    void loadTemporaryStudentCandidates(temporaryStudentKeyword.value)
+  }, 200)
+}
+const isStudentAlreadyInRoster = (studentId) => (props.state.sessionStudents || []).some((row) => sameId(row.studentId, studentId))
+const handleAddTemporaryStudent = async (student) => {
+  if (temporaryStudentSubmitting.value || !student?.id || isStudentAlreadyInRoster(student.id)) return
+  temporaryStudentSubmitting.value = true
+  try {
+    const ok = await props.state.addTemporaryStudent?.(student)
+    if (ok) closeTemporaryStudentModal()
+  } finally {
+    temporaryStudentSubmitting.value = false
+  }
+}
+const handleRemoveTemporaryStudent = async (row) => {
+  if (!row?.isTemporary || !canManageTemporaryRoster.value) return
+  const studentName = studentFor(row.studentId).name
+  const hasUploadedContent = Boolean(
+    Number(row.artworkCount || row.artworks?.length || 0) > 0
+    || (row.studentRecords || []).length > 0
+    || String(row.record || '').trim()
+    || String(row.comment || '').trim()
+  )
+  const confirmed = await confirmAction(hasUploadedContent ? {
+    title: `确认移除临时学生【${studentName}】`,
+    message: '该生在本节课次已上传作品或填写了课堂记录/评语。移除后仅从本节课次撤回（不影响学生档案），但会连带删除其本节课次关联作品与记录，并重置全班微信发送与网盘同步状态。',
+    confirmText: '确认移除并清理',
+    cancelText: '取消',
+    tone: 'danger'
+  } : {
+    title: `确认移除临时学生【${studentName}】？`,
+    message: '若已完成发送确认或网盘同步，也将重置为待重新处理。',
+    confirmText: '确认移除',
+    cancelText: '取消',
+    tone: 'danger'
+  })
+  if (!confirmed) return
+  await props.state.removeTemporaryStudent?.(row)
+}
 // 系统返回手势：先关闭抽屉，再逐步回到上一步，最后才离开课次。
 useBackLayer(() => props.state.currentStep > 0 && !props.state.showReport, () => goToStep(props.state.currentStep - 1), { escapable: false })
 useBackLayer(showResourceDrawer, () => { showResourceDrawer.value = false })
@@ -588,10 +673,12 @@ useBackLayer(showSharePreview, () => { showSharePreview.value = false })
 useBackLayer(homeworkEditorOpen, closeHomeworkEditor)
 useBackLayer(showTeacherEffectDrawer, closeTeacherEffectDrawer)
 useBackLayer(showQuickCourseModal, closeQuickCourseModal)
+useBackLayer(showTemporaryStudentModal, closeTemporaryStudentModal)
 useBackLayer(() => Boolean(props.state.cloudProviderPicker?.open), () => props.state.cancelCloudProviderPicker?.())
 
 watch(() => props.state.activeTask.id, () => {
   props.state.cancelCloudProviderPicker?.()
+  closeTemporaryStudentModal()
   showResourceDrawer.value = false
   showContentSettings.value = false
   showTeacherEffectDrawer.value = false
@@ -621,12 +708,16 @@ watch(
 )
 
 watch(() => [props.state.currentStep, props.state.activeTask?.id], ([step]) => {
+  if (step !== 1) showTemporaryStudentModal.value = false
   if (step !== 2) {
     studentDeliveryDrawerOpen.value = false
     studentDeliveryMobileDetailOpen.value = false
   }
   if (step !== 4) showTeacherEffectDrawer.value = false
   if (step !== 3) homeworkEditorOpen.value = false
+  if ((step === 3 || step === 4) && props.state.sharePage?.pendingAutoRepublish && typeof props.state.autoRepublishSharePage === 'function') {
+    void props.state.autoRepublishSharePage()
+  }
   if (step === 4 && typeof props.state.loadParentSendChecklist === 'function') {
     void props.state.loadParentSendChecklist().catch((error) => {
       props.state.notify?.(error?.message || '微信发送清单加载失败，请稍后重试')
@@ -636,6 +727,7 @@ watch(() => [props.state.currentStep, props.state.activeTask?.id], ([step]) => {
 
 const cloudArchiveActionLabel = (item) => {
   const batch = props.state.activeWorkspace?.cloudBatch
+  if (batch?.rosterInvalidated) return '重新同步网盘'
   const attempt = String(batch?.syncAttemptStatus || '').toUpperCase()
   const isBaidu = typeof props.state.isBaiduCloudBatch === 'function' && props.state.isBaiduCloudBatch(batch)
   if (isBaidu && batch?.status === 'SUCCEEDED') {
@@ -655,7 +747,7 @@ const cloudArchiveActionDisabled = (item) => {
   return Boolean(props.state.isProcessing
     || item?.item?.status === '已跳过'
     || (typeof props.state.cloudBatchIsWorking === 'function' && props.state.cloudBatchIsWorking(batch))
-    || (batch?.status === 'SUCCEEDED' && !isBaidu))
+    || (batch?.status === 'SUCCEEDED' && !isBaidu && !batch?.rosterInvalidated))
 }
 
 const finishArchiveAndExit = () => runArchiveAndExit({
@@ -697,7 +789,7 @@ watch(homeworkEditorOpen, async (open) => {
           <span v-if="state.activeTask.lessonType" class="lesson-type-tag">{{ state.activeTask.lessonType }}</span>
           <span v-if="state.activeTask.courseCategoryName" class="lesson-chip">{{ state.activeTask.courseCategoryName }}</span>
         </div>
-        <h2 :class="{ 'lesson-course-unlinked': !boundCourseTitle }">{{ boundCourseTitle || state.activeTask.topic || '暂未关联课程资料' }}</h2>
+<!--        <h2 :class="{ 'lesson-course-unlinked': !boundCourseTitle }">{{ boundCourseTitle || state.activeTask.topic || '暂未关联课程资料' }}</h2>-->
         <div class="lesson-course-bar">
           <span class="lesson-course-label">课程资料</span>
           <div class="lesson-course-controls">
@@ -720,7 +812,7 @@ watch(homeworkEditorOpen, async (open) => {
         </div>
         <div class="lesson-head-sub">
           <span><AppIcon name="class" :size="15" />{{ state.activeClass.name }}</span>
-          <span v-if="state.attendingRows?.length"><AppIcon name="student" :size="15" />到课 {{ state.attendingRows.length }} 人</span>
+          <span v-if="state.attendingRows?.length"></span>
           <span v-else-if="lessonNoAttendance || state.allStudentsAbsent"><AppIcon name="student" :size="15" />全员请假/旷课</span>
         </div>
         <p v-if="state.activeTask.topic" class="lesson-topic"><strong>本次课题</strong><span>{{ state.activeTask.topic }}</span></p>
@@ -795,9 +887,18 @@ watch(homeworkEditorOpen, async (open) => {
         </div>
         <div class="attendance-summary">
           <div>
-            <span>本班 {{ state.sessionStudents.length }} 名学生</span>
+            <span>本班 {{ state.sessionStudents.length }} 名学生<template v-if="temporaryStudentCount">（含临时 {{ temporaryStudentCount }} 人）</template></span>
             <strong>{{ state.counts.attend }} 人到课</strong>
           </div>
+          <button
+            v-if="canManageTemporaryRoster"
+            type="button"
+            class="secondary"
+            :disabled="state.isProcessing"
+            @click="openTemporaryStudentModal"
+          >
+            <AppIcon name="add" :size="15" />临时加入学生
+          </button>
         </div>
         <div class="roster-table">
           <div
@@ -807,26 +908,39 @@ watch(homeworkEditorOpen, async (open) => {
             :class="{ active: sameId(row.studentId, state.activeStudentId) }"
             @click="state.activeStudentId = row.studentId"
           >
-            <strong>{{ studentFor(row.studentId).name }}<em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
+            <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
             <span>{{ studentFor(row.studentId).parent }}</span>
-            <div class="attendance-radio-group" role="radiogroup" :aria-label="`${studentFor(row.studentId).name}出勤状态`">
-              <label
-                v-for="option in attendanceOptions"
-                :key="option"
-                class="attendance-radio"
-                :class="{ selected: row.attendance === option }"
+            <div class="roster-trailing">
+              <div class="attendance-radio-group" role="radiogroup" :aria-label="`${studentFor(row.studentId).name}出勤状态`">
+                <label
+                  v-for="option in attendanceOptions"
+                  :key="option"
+                  class="attendance-radio"
+                  :class="{ selected: row.attendance === option }"
+                >
+                  <input
+                    class="attendance-radio-input"
+                    type="radio"
+                    :name="`attendance-${row.lessonId}-${row.studentId}`"
+                    :value="option"
+                    :checked="row.attendance === option"
+                    :disabled="lessonDone || state.isProcessing"
+                    @change="state.activeStudentId = row.studentId; state.setAttendance(row, option)"
+                  />
+                  <span>{{ option }}</span>
+                </label>
+              </div>
+              <button
+                v-if="row.isTemporary && canManageTemporaryRoster"
+                type="button"
+                class="ghost roster-remove-btn"
+                :disabled="state.isProcessing"
+                :aria-label="`移除临时学生${studentFor(row.studentId).name}`"
+                title="移除该临时学生"
+                @click.stop="handleRemoveTemporaryStudent(row)"
               >
-                <input
-                  class="attendance-radio-input"
-                  type="radio"
-                  :name="`attendance-${row.lessonId}-${row.studentId}`"
-                  :value="option"
-                  :checked="row.attendance === option"
-                  :disabled="lessonDone || state.isProcessing"
-                  @change="state.activeStudentId = row.studentId; state.setAttendance(row, option)"
-                />
-                <span>{{ option }}</span>
-              </label>
+                <AppIcon name="close" :size="14" />移除
+              </button>
             </div>
           </div>
         </div>
@@ -1255,7 +1369,7 @@ watch(homeworkEditorOpen, async (open) => {
                 <em v-if="item.item.detail">{{ item.item.detail }}</em>
                 <template v-if="item.key === 'studentCloudArchive' && state.activeWorkspace?.cloudBatch">
                   <small>
-                    百度网盘：{{ state.activeWorkspace.cloudBatch.completedFiles || 0 }}/{{ state.activeWorkspace.cloudBatch.totalFiles || 0 }} 个文件
+                    {{ state.activeWorkspace.cloudBatch.rosterInvalidated ? '上次百度网盘：' : '百度网盘：' }}{{ state.activeWorkspace.cloudBatch.completedFiles || 0 }}/{{ state.activeWorkspace.cloudBatch.totalFiles || 0 }} 个文件
                     · {{ state.activeWorkspace.cloudBatch.percent || 0 }}%
                     <span v-if="state.activeWorkspace.cloudBatch.currentFilename"> · {{ state.activeWorkspace.cloudBatch.currentFilename }}</span>
                   </small>
@@ -1266,7 +1380,7 @@ watch(homeworkEditorOpen, async (open) => {
                 <div v-if="item.key === 'parentTouch' && state.activeTask?.status !== '已完成' && !state.allStudentsAbsent && !lessonNoAttendance" class="touch-fallback">
                   <div v-for="row in state.attendingRows" :key="`touch-${row.lessonId}-${row.studentId}`" class="touch-fallback-row">
                     <div>
-                      <strong>{{ studentFor(row.studentId).name }}<em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
+                      <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
                       <small>{{ studentFor(row.studentId).parent }}</small>
                     </div>
                     <button class="secondary" type="button" :disabled="state.isProcessing" @click="state.copyParentRichContent(row)"><AppIcon name="copy" :size="15" />复制图文</button>
@@ -1397,6 +1511,46 @@ watch(homeworkEditorOpen, async (open) => {
         </aside>
       </div>
 
+      <div v-if="showTemporaryStudentModal" class="drawer-backdrop quick-course-backdrop" @click.self="closeTemporaryStudentModal">
+        <section class="temporary-student-modal" role="dialog" aria-modal="true" aria-labelledby="temporary-student-modal-title" @keydown.esc="closeTemporaryStudentModal">
+          <DrawerHead title="临时加入学生" title-id="temporary-student-modal-title" @close="closeTemporaryStudentModal" />
+          <div class="temporary-student-search">
+            <AppIcon name="search" :size="15" />
+            <input
+              v-model="temporaryStudentKeyword"
+              type="search"
+              placeholder="输入学生姓名或家长电话搜索..."
+              :disabled="temporaryStudentSubmitting"
+              @input="handleTemporaryStudentSearch"
+            />
+          </div>
+          <div v-if="temporaryStudentError" class="temporary-student-error">{{ temporaryStudentError }}</div>
+          <div v-else-if="temporaryStudentLoading" class="temporary-student-empty">
+            <LoadingSpinner />
+            <span>正在加载学生名单...</span>
+          </div>
+          <div v-else-if="!temporaryStudentCandidates.length" class="temporary-student-empty">没有找到可加入的在读或请假学生</div>
+          <div v-else class="temporary-student-list">
+            <div v-for="student in temporaryStudentCandidates" :key="student.id" class="temporary-student-item">
+              <div class="temporary-student-info">
+                <strong>{{ student.name }}</strong>
+                <small>{{ student.status }}<template v-if="student.parent"> · {{ student.parent }}</template></small>
+              </div>
+              <span v-if="isStudentAlreadyInRoster(student.id)" class="temporary-student-joined">已在名单</span>
+              <button
+                v-else
+                type="button"
+                class="secondary"
+                :disabled="temporaryStudentSubmitting || state.isProcessing"
+                @click="handleAddTemporaryStudent(student)"
+              >
+                <AppIcon name="add" :size="14" />加入本节
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
       <div v-if="showQuickCourseModal" class="drawer-backdrop quick-course-backdrop" @click.self="closeQuickCourseModal">
         <section class="quick-course-modal" role="dialog" aria-modal="true" aria-labelledby="quick-course-modal-title" @keydown.esc="closeQuickCourseModal">
           <DrawerHead title="新建课程资料" title-id="quick-course-modal-title" @close="closeQuickCourseModal" />
@@ -1423,7 +1577,7 @@ watch(homeworkEditorOpen, async (open) => {
             </label>
           </div>
           <footer class="drawer-actions">
-            <span>保存后将自动关联到当前课次</span>
+            <span> </span>
             <div>
               <button class="ghost icon-only" type="button" :disabled="quickCourseSaving" @click="closeQuickCourseModal" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
               <button class="primary" type="button" :disabled="quickCourseSaving" @click="saveQuickCourse"><AppIcon name="save" :size="16" />保存并关联</button>

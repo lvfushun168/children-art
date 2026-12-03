@@ -982,3 +982,23 @@ test('loads every import row across pages instead of only the default first page
   assert.equal(urls.length, 2)
   assert.ok(urls.every((url) => url.startsWith('/api/v1/imports/54/rows?') && url.includes('pageSize=200')))
 })
+
+test('calls temporary roster add/remove and auto-republish share-page endpoints', async () => {
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options })
+    return response(200, { data: { ok: true }, meta: {}, error: null })
+  }
+
+  await api.lessons.addTemporaryStudent('205', { studentId: '40', version: 2 })
+  await api.lessons.removeTemporaryStudent('205', '40', { version: 3, attendanceVersion: 1 })
+  await api.parent.autoRepublish('205')
+
+  assert.equal(calls[0].url, '/api/v1/lessons/205/attendance/temporary-students')
+  assert.equal(calls[0].options.method, 'POST')
+  assert.deepEqual(JSON.parse(calls[0].options.body), { studentId: '40', version: 2 })
+  assert.equal(calls[1].url, '/api/v1/lessons/205/attendance/temporary-students/40?version=3&attendanceVersion=1')
+  assert.equal(calls[1].options.method, 'DELETE')
+  assert.equal(calls[2].url, '/api/v1/lessons/205/share-page/auto-republish')
+  assert.equal(calls[2].options.method, 'POST')
+})

@@ -17305,3 +17305,136 @@ small .save-status {
     animation: none;
   }
 }
+
+/* ===== 点名阶段临时加人标签、移除按钮与学生选择弹窗 ===== */
+.temp-student-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-status-warning-bg, #fff4db);
+  color: var(--color-status-warning-text, #9c5b00);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
+.roster-trailing {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.roster-remove-btn {
+  color: var(--color-danger, #c62828);
+  padding: 5px 8px;
+  min-height: 30px;
+  font-size: 13px;
+}
+
+.roster-remove-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger, #c62828) 10%, transparent);
+}
+
+.temporary-student-modal {
+  display: grid;
+  gap: 12px;
+  width: min(560px, 100%);
+  max-height: min(82dvh, 680px);
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface-warm);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--color-heading) 30%, transparent);
+  overflow: hidden;
+  animation: panel-enter 0.2s ease both;
+}
+
+.temporary-student-tip {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.temporary-student-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+}
+
+.temporary-student-search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 9px 0;
+  outline: none;
+}
+
+.temporary-student-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(48dvh, 380px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.temporary-student-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.temporary-student-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.temporary-student-info small {
+  color: var(--color-muted);
+}
+
+.temporary-student-joined {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.temporary-student-empty,
+.temporary-student-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.temporary-student-error {
+  color: var(--color-danger, #c62828);
+}
+
+@media (max-width: 720px) {
+  .roster-trailing {
+    justify-content: space-between;
+  }
+}

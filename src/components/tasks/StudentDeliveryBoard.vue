@@ -676,7 +676,7 @@ onMounted(() => {
           <tbody>
             <tr v-for="(row, rowIndex) in state.attendingRows" :key="`${row.lessonId}-${row.studentId}`" :class="{ 'delivery-row-done': statusFor(row) === '已完成' }">
               <td class="delivery-student-cell">
-                <strong>{{ studentFor(row.studentId).name }}<em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
+                <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
                 <small v-if="studentFor(row.studentId).parent">{{ studentFor(row.studentId).parent }}</small>
               </td>
               <td class="delivery-artwork-cell">
@@ -846,7 +846,7 @@ onMounted(() => {
           <button v-for="row in state.attendingRows" :key="`${row.lessonId}-${row.studentId}`" type="button" class="student-delivery-mobile-card" @click="openMobileStudent(row)">
             <span class="mobile-student-avatar">{{ studentFor(row.studentId).name.slice(0, 1) }}</span>
             <span class="mobile-student-copy">
-              <strong>{{ studentFor(row.studentId).name }}<em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
+              <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
               <small v-if="studentFor(row.studentId).parent">{{ studentFor(row.studentId).parent }}</small>
               <span class="mobile-student-flags"><i :class="artworkStatusFor(row) === '已准备' ? 'done' : 'pending'">作品 {{ artworkStatusFor(row) }}</i><i>学生记录 {{ studentRecordCountFor(row) }}</i><i :class="recordStatusFor(row) === '已保存' ? 'done' : 'pending'">课堂记录<template v-if="recordStatusFor(row) !== '待补'"> {{ recordStatusFor(row) }}</template></i><i :class="commentStatusFor(row) === '已保存' ? 'done' : 'pending'">个人课评<template v-if="commentStatusFor(row) !== '待生成'"> {{ commentStatusFor(row) }}</template></i></span>
             </span>
@@ -1082,7 +1082,6 @@ onMounted(() => {
             @keydown.esc.prevent="cancelArtworkNameEdit"
             @blur="saveArtworkName"
           />
-          <small>{{ artworkItem?.artworkId ? '修改后按回车保存；名称会用于网盘归档。' : '上传作品后可编辑业务名称。' }}<SaveStatus v-if="artworkNameSaving" status="saving" saving-label="正在保存名称" /></small>
         </label>
 
         <label v-if="artworkItem" class="drawer-field">

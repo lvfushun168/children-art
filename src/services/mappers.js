@@ -318,6 +318,8 @@ export const mapAttendance = (value = {}) => ({
   studentId: safeUiId(value.studentId),
   studentArchived: Boolean(value.studentArchived),
   attendance: attendanceStatus[value.status] || value.status || '未标记',
+  rosterSource: value.rosterSource || 'CLASS_ROSTER',
+  isTemporary: Boolean(value.temporary || value.rosterSource === 'TEMPORARY'),
   version: Number(value.version || 0)
 })
 export const mapFile = (value = {}) => ({ ...value, id: safeUiId(value.id), sizeBytes: Number(value.sizeBytes || 0) })
@@ -503,6 +505,7 @@ export const mapSharePage = (value = {}) => ({
   publishedAt: displayDateTime(value.publishedAt),
   revokedAt: displayDateTime(value.revokedAt),
   revokedReason: value.revokedReason || '',
+  pendingAutoRepublish: Boolean(value.pendingAutoRepublish),
   version: Number(value.version || 0),
   homework: mapHomework(value.homework || {})
 })
@@ -848,6 +851,8 @@ export const mapCloudArchiveBatch = (value = {}) => ({
   statusCode: value.status || '',
   status: value.status || 'QUEUED',
   syncAttemptStatus: value.syncAttemptStatus || (value.status === 'SUCCEEDED' ? 'SUCCEEDED' : value.status),
+  rosterInvalidated: Boolean(value.rosterInvalidated),
+  rosterInvalidatedReason: value.rosterInvalidatedReason || '',
   required: Boolean(value.required),
   totalFiles: Number(value.totalFiles || 0),
   completedFiles: Number(value.completedFiles || 0),

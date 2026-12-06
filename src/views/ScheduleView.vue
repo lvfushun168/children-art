@@ -10,6 +10,7 @@ import FilterBar from '../components/common/FilterBar.vue'
 import FilterField from '../components/common/FilterField.vue'
 import ClassLessonGenerationDialog from '../components/masterdata/ClassLessonGenerationDialog.vue'
 import ScheduleCalendar from '../components/schedule/ScheduleCalendar.vue'
+import ScheduleDayDrawer from '../components/schedule/ScheduleDayDrawer.vue'
 import LessonActionDrawer from '../components/schedule/LessonActionDrawer.vue'
 import LessonEditorDrawer from '../components/schedule/LessonEditorDrawer.vue'
 import { buildSelectFilterTag, findFilterOptionLabel, formatFilterDateRange } from '../utils/filterSummary'
@@ -40,6 +41,8 @@ const classId = ref('all')
 const ready = ref(false)
 const showGenerationDialog = ref(false)
 const selectedLesson = ref(null)
+const showDayDrawer = ref(false)
+const dayDrawerDate = ref('')
 const showLessonActions = ref(false)
 const showLessonEditor = ref(false)
 const rangeOptions = [
@@ -94,6 +97,11 @@ const visibleLessons = computed(() => {
   if (props.state.isAdmin) return lessons
   const allowed = new Set((props.state.authorizedClassIds || []).map((id) => String(id)))
   return lessons.filter((lesson) => allowed.has(String(lesson.classId)))
+})
+
+const dayDrawerLessons = computed(() => {
+  if (!dayDrawerDate.value) return []
+  return visibleLessons.value.filter((lesson) => String(lesson.dateValue) === dayDrawerDate.value)
 })
 
 const rangeLabel = computed(() => {
@@ -167,8 +175,21 @@ const navigateRange = (direction) => {
   dateTo.value = next.dateTo
 }
 
+const openDayLessons = (dateValue) => {
+  if (!dateValue) return
+  dayDrawerDate.value = dateValue
+  showDayDrawer.value = true
+}
+
+const closeDayLessons = () => {
+  showDayDrawer.value = false
+  dayDrawerDate.value = ''
+}
+
 const selectLesson = (lesson) => {
   if (!lesson?.id) return
+  showDayDrawer.value = false
+  dayDrawerDate.value = ''
   selectedLesson.value = lesson
   showLessonEditor.value = false
   showLessonActions.value = true
@@ -292,10 +313,18 @@ onMounted(async () => {
           :mode="calendarMode"
           :today="todayValue"
           @select-lesson="selectLesson"
+          @open-day-lessons="openDayLessons"
         />
       </div>
     </section>
   </div>
+  <ScheduleDayDrawer
+    v-if="showDayDrawer"
+    :date-value="dayDrawerDate"
+    :lessons="dayDrawerLessons"
+    @close="closeDayLessons"
+    @select-lesson="selectLesson"
+  />
   <LessonActionDrawer
     v-if="showLessonActions"
     :lesson="selectedLesson"

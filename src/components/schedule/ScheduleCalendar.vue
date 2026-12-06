@@ -26,10 +26,9 @@ const props = defineProps({
   today: { type: String, default: '' }
 })
 
-const emit = defineEmits(['select-lesson', 'select-date'])
+const emit = defineEmits(['select-lesson', 'select-date', 'open-day-lessons'])
 
 const selectedDate = ref('')
-const expandedDate = ref('')
 
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日']
 const sourceLabels = {
@@ -90,8 +89,14 @@ const initialDate = () => {
 const chooseDate = (dateValue) => {
   if (!dateInRange(dateValue)) return
   selectedDate.value = dateValue
-  expandedDate.value = dateValue
   emit('select-date', dateValue)
+}
+
+const openDayLessons = (dateValue) => {
+  if (!dateInRange(dateValue)) return
+  selectedDate.value = dateValue
+  emit('select-date', dateValue)
+  emit('open-day-lessons', dateValue)
 }
 
 const selectLesson = (lesson) => emit('select-lesson', lesson)
@@ -167,7 +172,6 @@ const isToday = (dateValue) => Boolean(props.today && props.today === dateValue)
 
 watch(() => [props.dateFrom, props.dateTo, props.today], () => {
   if (!dateInRange(selectedDate.value)) selectedDate.value = initialDate()
-  if (!expandedDate.value || !dateInRange(expandedDate.value)) expandedDate.value = selectedDate.value
 }, { immediate: true })
 </script>
 
@@ -177,7 +181,7 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
       <template v-if="mode === 'month'">
         <div class="schedule-month-title">
           <strong>{{ monthLabel }}</strong>
-          <small>点击课次查看详情，点击日期查看当天全部课次</small>
+          <small>点击课次查看详情，点击日期或“还有 N 节”查看当天全部课次</small>
         </div>
         <div class="schedule-weekday-grid" aria-hidden="true">
           <span v-for="weekday in weekdayLabels" :key="weekday">周{{ weekday }}</span>
@@ -199,7 +203,7 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
                 type="button"
                 :disabled="!cell.isInRange"
                 :aria-label="`${parseDateLabel(cell.dateValue)}，${summaryFor(cell.dateValue).total} 节课次`"
-                @click="chooseDate(cell.dateValue)"
+                @click="openDayLessons(cell.dateValue)"
               >
                 <strong>{{ cell.dayNumber }}</strong>
                 <small v-if="summaryFor(cell.dateValue).total">{{ summaryFor(cell.dateValue).total }} 节</small>
@@ -226,44 +230,14 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
                 v-if="summaryFor(cell.dateValue).remaining"
                 class="schedule-more-button"
                 type="button"
-                @click="chooseDate(cell.dateValue)"
+                :aria-label="`${parseDateLabel(cell.dateValue)}还有${summaryFor(cell.dateValue).remaining}节课程，查看当天全部课次`"
+                @click.stop="openDayLessons(cell.dateValue)"
               >
                 还有 {{ summaryFor(cell.dateValue).remaining }} 节
               </button>
             </div>
           </div>
         </div>
-
-        <section v-if="expandedDate" class="schedule-day-detail" aria-live="polite">
-          <div class="schedule-day-detail-head">
-            <div>
-              <strong>{{ selectedDateLabel }}</strong>
-            </div>
-          </div>
-          <EmptyState v-if="!selectedLessons.length" icon="calendar" title="当天没有课次" compact />
-          <div v-else class="schedule-day-detail-list">
-            <button
-              v-for="lesson in selectedLessons"
-              :key="lesson.id"
-              class="schedule-lesson-card"
-              type="button"
-              :aria-label="lessonAriaLabel(lesson)"
-              @contextmenu.prevent.stop="selectLesson(lesson)"
-              @click="selectLesson(lesson)"
-            >
-              <span class="schedule-lesson-card-time">{{ lessonTime(lesson) }}</span>
-              <span class="schedule-lesson-card-main">
-                <strong>{{ lessonClassName(lesson) }}</strong>
-                <small>{{ lessonTeacher(lesson) }} · {{ lessonCourse(lesson) }}</small>
-                <small :class="{ 'topic-empty': !lesson.topic }">课题：{{ lesson.topic || '未填写' }}</small>
-              </span>
-              <span class="schedule-lesson-card-side">
-                <AppStatusTag class="schedule-status-tag" :class="statusClass(lessonStatus(lesson))" :status="lessonStatus(lesson)" />
-                <small>{{ lessonSource(lesson) }}</small>
-              </span>
-            </button>
-          </div>
-        </section>
       </template>
 
       <template v-else>
@@ -345,7 +319,7 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
               type="button"
               :disabled="!cell.isInRange"
               :aria-label="`${parseDateLabel(cell.dateValue)}，${summaryFor(cell.dateValue).total} 节课次`"
-              @click="chooseDate(cell.dateValue)"
+              @click="openDayLessons(cell.dateValue)"
             >
               <strong>{{ cell.dayNumber }}</strong>
               <span v-if="summaryFor(cell.dateValue).total" class="schedule-mobile-count">{{ summaryFor(cell.dateValue).total }}</span>
@@ -372,7 +346,7 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
         </button>
       </div>
 
-      <section class="schedule-mobile-day-detail" aria-live="polite">
+      <section v-if="mode !== 'month'" class="schedule-mobile-day-detail" aria-live="polite">
         <div class="schedule-day-detail-head">
           <div>
             <strong>{{ selectedDateLabel }}</strong>
@@ -630,6 +604,7 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
   font-size: 12px;
   font-weight: 500;
   line-height: 1.5;
+  pointer-events: none;
   white-space: normal;
 }
 
@@ -641,6 +616,8 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
 }
 
 .schedule-more-button {
+  position: relative;
+  z-index: 6;
   width: fit-content;
   padding: 2px 4px;
   border: 0;
@@ -648,6 +625,14 @@ watch(() => [props.dateFrom, props.dateTo, props.today], () => {
   color: var(--color-primary);
   font-size: 11px;
   cursor: pointer;
+}
+
+.schedule-more-button:hover,
+.schedule-more-button:focus-visible {
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  outline: none;
 }
 
 .schedule-day-detail,

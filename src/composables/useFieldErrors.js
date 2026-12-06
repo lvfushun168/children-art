@@ -28,7 +28,17 @@ export const useFieldErrors = () => {
     await nextTick()
     const root = container?.value || container || document
     const invalid = root.querySelector?.('[data-invalid="true"] input, [data-invalid="true"] textarea, [data-invalid="true"] [role="combobox"]')
-    invalid?.focus()
+    if (invalid) {
+      invalid.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      invalid.focus()
+      const field = invalid.closest?.('[data-invalid="true"]')
+      if (field) {
+        field.classList.remove('is-shaking')
+        void field.offsetWidth
+        field.classList.add('is-shaking')
+        setTimeout(() => field.classList.remove('is-shaking'), 360)
+      }
+    }
     return false
   }
 

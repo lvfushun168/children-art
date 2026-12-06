@@ -135,8 +135,8 @@ const loadDirectory = async (page = 1, pageSize = pageState.value.pageSize || 20
       dueTo: dueToInput.value || undefined,
       status: statusInput.value === 'all' ? undefined : statusInput.value
     })
-  } catch (error) {
-    props.state.notify?.(props.state.directoryErrors?.extraTasks || error?.message || '课外任务列表加载失败，请稍后重试')
+  } catch {
+    // 列表区域负责展示失败状态。
     return null
   }
 }

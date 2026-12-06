@@ -131,7 +131,7 @@ const savePermissions = async () => {
   const idsByKey = new Map((props.state.identityPermissions || []).map((permission) => [permission.permissionKey, permission.id]))
   const permissionIds = selectedPermissionKeys.value.map((key) => idsByKey.get(key)).filter((id) => id !== null && id !== undefined).map(String)
   if (permissionIds.length !== selectedPermissionKeys.value.length) {
-    props.state.notify('权限资源已变化，请刷新后重试')
+    props.state.notify('操作未完成')
     await props.state.loadIdentityPermissions({ force: true })
     return
   }

@@ -119,10 +119,7 @@ const reload = async () => {
       teacherId: teacherId.value === 'all' ? undefined : teacherId.value,
       classId: classId.value === 'all' ? undefined : classId.value
     }, { force: true, allPages: true })
-  } catch (error) {
-    // 课表区域会保留重试入口，同时通过 shell 的统一提示显示本次请求失败。
-    props.state.notify?.(props.state.scheduleError || error?.message || '课表加载失败，请稍后重试')
-  }
+  } catch { /* 课表区域负责展示失败状态。 */ }
 }
 
 const resetFilters = () => {

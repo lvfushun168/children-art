@@ -505,13 +505,11 @@ const loadRecordDetail = async (record, { skipGuard = false, preferredMode = nul
     }
     await hydrateStudentProfile(resolved)
     return true
-  } catch (error) {
+  } catch {
     if (requestId !== detailRequestId.value || !sameId(selectedId.value, record.id)) return false
     detailError.value = props.state.directoryErrors?.[props.entity]
       || props.state.pageErrors?.[props.entity]
-      || error?.message
-      || '详情加载失败，请重试'
-    props.state.notify?.(detailError.value)
+      || '加载失败'
     detailRecord.value = record
     mode.value = preferredMode === 'detail'
       ? 'detail'
@@ -548,8 +546,8 @@ const loadDirectory = async (page = 1, { skipGuard = false, preserveSelection = 
       }
     }
     return result
-  } catch (error) {
-    props.state.notify?.(props.state.directoryErrors?.[props.entity] || error?.message || '列表加载失败，请稍后重试')
+  } catch {
+    // 列表区域负责展示失败状态。
     return null
   } finally {
     if (preservedId && requestId === detailRequestId.value) detailLoading.value = false

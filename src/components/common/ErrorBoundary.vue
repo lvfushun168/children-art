@@ -37,8 +37,8 @@ const reload = () => window.location.reload()
 <template>
   <div v-if="error" class="error-boundary" role="alert">
     <span class="error-boundary-icon" aria-hidden="true"><AppIcon name="warning" :size="28" /></span>
-    <h2>{{ isStaleBuild ? '系统刚刚更新过' : '页面出了点问题' }}</h2>
-    <p>{{ isStaleBuild ? '请刷新页面加载最新版本，已保存的内容不会丢失。' : '这不是你的操作问题，已保存的内容不会丢失。可以重试，或刷新页面。' }}</p>
+    <h2>{{ isStaleBuild ? '系统已更新' : '加载失败' }}</h2>
+    <p>{{ isStaleBuild ? '刷新页面' : '重试或刷新页面' }}</p>
     <div class="error-boundary-actions">
       <button v-if="!isStaleBuild" type="button" class="ghost" @click="retry"><AppIcon name="retry" :size="15" />重试</button>
       <button type="button" class="primary" @click="reload">刷新页面</button>

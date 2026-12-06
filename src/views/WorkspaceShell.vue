@@ -94,6 +94,7 @@ const activeGroup = computed(() =>
 const navIdsWithLocalBack = new Set(['schedule', 'tasks', 'supervision', 'production', 'archives', 'teachers', 'students', 'classes', 'courseCategories', 'courses', 'courseware', 'externalLinks', 'extraTasks', 'campuses', 'templates', 'accountManagement', 'roleManagement', 'permissionResources', 'settings'])
 const showActivePage = computed(() => Boolean(activeNav.value && (!isMobileApp.value || routeMode.value === 'page')))
 const showModuleBack = computed(() => Boolean(showActivePage.value && !navIdsWithLocalBack.has(activeNav.value)))
+const shellError = computed(() => state.pageErrors?.shell || '')
 const activePageError = computed(() => state.pageErrors?.[activeNav.value] || '')
 const mobileGroupEntries = computed(() =>
   filteredNavGroups.value.map((group) => ({
@@ -131,9 +132,13 @@ const retryActivePage = async () => {
   if (!activeNav.value) return
   try {
     await state.ensurePageData?.(activeNav.value, { force: true })
-  } catch (error) {
-    state.notify?.(state.pageErrors?.[activeNav.value] || error?.message || '页面数据加载失败，请稍后重试')
-  }
+  } catch { /* 页面错误区域负责展示失败状态。 */ }
+}
+
+const retryShell = async () => {
+  try {
+    await state.loadShellData?.({ force: true })
+  } catch { /* 页面错误区域负责展示失败状态。 */ }
 }
 
 const returnToGroup = () => {
@@ -180,9 +185,7 @@ const switchCampus = async (campusId) => {
       if (activeNav.value === 'accountManagement') {
         await state.loadIdentityUsers?.({ page: 1 })
       }
-    } catch (error) {
-      state.notify?.(state.pageErrors?.[activeNav.value] || error?.message || '校区数据加载失败，请稍后重试')
-    }
+    } catch { /* 页面错误区域负责展示失败状态。 */ }
   }
 }
 const exitTaskWorkspace = (source) => {
@@ -198,9 +201,7 @@ const flushTaskDraftsBeforeNavigation = async (lessonId) => {
         reason: '离开课次工作台前自动保存课后任务',
         notifyOnError: false
       })
-      if (!saved) state.notify?.('草稿保存失败，请重试')
     } catch {
-      state.notify?.('草稿保存失败，请重试')
       saved = false
     }
   }
@@ -208,11 +209,9 @@ const flushTaskDraftsBeforeNavigation = async (lessonId) => {
     try {
       const totalFeedbackSaved = await state.flushTotalFeedback()
       if (!totalFeedbackSaved) {
-        state.notify?.('总课评保存失败，请重试')
         saved = false
       }
     } catch {
-      state.notify?.('总课评保存失败，请重试')
       saved = false
     }
   }
@@ -290,11 +289,14 @@ useMobileMedia(isMobileApp, (matches) => {
   if (matches) showTodoCenter.value = false
 })
 
-watch(activeTheme, (theme) => {
+watch(activeTheme, (theme, previousTheme) => {
   applyTheme(theme)
   if (typeof window !== 'undefined') window.localStorage.setItem('children-art-theme', theme)
-  if (state.isLoggedIn && state.remoteReady && state.uiTheme !== theme) void state.savePreferences?.(theme)
-}, { immediate: true })
+  // 初始主题和远端主题同步只更新界面；只有用户主动切换主题时才写入偏好。
+  if (previousTheme !== undefined && state.isLoggedIn && state.remoteReady && state.uiTheme !== theme) {
+    void state.savePreferences?.(theme)
+  }
+}, { immediate: true, flush: 'post' })
 
 watch(() => state.uiTheme, (theme) => {
   const nextTheme = themeIdFor(theme)
@@ -316,10 +318,7 @@ watch([activeNav, () => state.isLoggedIn], ([nav, loggedIn]) => {
   if (!loggedIn || !nav) return
   // 今日课次页只依赖 shell 中的今日课次。班级/学生/课程等主数据在真正打开课次时再取。
   if (nav === 'tasks') return
-  void Promise.resolve(state.ensurePageData?.(nav)).catch((error) => {
-    // 页面自己的错误状态负责展示细节；没有专属错误区域时由 shell 统一提示。
-    state.notify?.(state.pageErrors?.[nav] || error?.message || '页面数据加载失败，请稍后重试')
-  })
+  void Promise.resolve(state.ensurePageData?.(nav)).catch(() => {})
 }, { immediate: true })
 
 watch([() => route.name, () => route.params.lessonId, () => state.isLoggedIn], () => {
@@ -385,7 +384,11 @@ onBeforeRouteUpdate(async (to, from) => {
     </div>
 
     <section class="content" :class="{ 'mobile-app-content': isMobileApp }">
-      <div v-if="activePageError" class="notice-box error-box workspace-page-error" role="alert">
+      <div v-if="shellError" class="notice-box error-box workspace-page-error" role="alert">
+        <small>{{ shellError }}</small>
+        <button class="ghost" type="button" @click="retryShell"><AppIcon name="retry" :size="15" />重试</button>
+      </div>
+      <div v-else-if="activePageError" class="notice-box error-box workspace-page-error" role="alert">
         <small>{{ activePageError }}</small>
         <button class="ghost" type="button" @click="retryActivePage"><AppIcon name="retry" :size="15" />重试</button>
       </div>

@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { usePortfolioStudio } from './usePortfolioStudio'
 import { api } from '../services/api'
+import { presentApiError, toastTypeForError } from '../services/errorPresentation'
 import {
   ApiError,
   clearSession,
@@ -1829,9 +1830,6 @@ export function useDeliveryWorkflow() {
   const toastTimers = new Map()
   let toastSeq = 0
   const classifyToast = (message) => {
-    if (/失败|出错|超时|无法|未能/.test(message)) return 'error'
-    if (/^请|请先|请填写|请稍|请保留|无权限|没有权限|未启用|不能|必须|不得|仍在|暂不可用|数据已变化|已被其他人|超过|需要|暂无/.test(message)) return 'warning'
-    if (/错误|异常|不可用|不支持|不受支持/.test(message)) return 'error'
     if (/^已|已[复保存创建删除更新提交发送恢复确认]|成功|完成/.test(message)) return 'success'
     return 'info'
   }
@@ -3305,27 +3303,18 @@ export function useDeliveryWorkflow() {
     target.splice(0, target.length, ...(Array.isArray(values) ? values : []))
   }
 
-  const friendlyBackendMessage = (message) => {
-    const text = String(message || '')
-    if (/幂等|Idempotency|命令仍在处理中/.test(text)) return '该操作正在处理中，请稍候'
-    if (/ID 格式错误|ID 不能为空/.test(text)) return '数据有误，请刷新页面后重试'
-    return text
+  const remoteErrorMessage = (error, fallback = '操作失败，请稍后重试') => {
+    const presentation = presentApiError(error, { fallback })
+    return presentation.message || fallback
   }
 
-  const remoteErrorMessage = (error, fallback = '操作失败，请稍后重试') => {
-    if (error?.status === 401 || error?.code === 'TOKEN_EXPIRED') return '登录状态已失效，请重新登录'
-    if (error?.status === 404 || error?.code === 'RESOURCE_NOT_FOUND') return '找不到对应内容，请刷新后重试'
-    if (error?.code === 'INVALID_STATE_TRANSITION' && String(error?.message || '').includes('命令仍在处理中')) {
-      return '该操作已在处理中，页面已刷新，请稍候'
+  const notifyRemoteError = (error, fallback = '操作失败', { background = false } = {}) => {
+    const presentation = presentApiError(error, { fallback, background })
+    if (presentation.placement === 'silent' || (presentation.kind === 'VALIDATION' && Object.keys(presentation.details).length)) {
+      return presentation
     }
-    if (error?.code === 'INVALID_STATE_TRANSITION') return friendlyBackendMessage(error.message) || '当前状态不允许执行该操作'
-    if (error?.code === 'DUPLICATE_RESOURCE') return friendlyBackendMessage(error.message) || '资源已存在'
-    if (error?.status === 409 || ['VERSION_CONFLICT', 'INVALID_STATE_TRANSITION', 'DUPLICATE_RESOURCE', 'IDEMPOTENCY_KEY_REUSED', 'STALE_JOB_ATTEMPT'].includes(error?.code)) return '数据已被其他人更新或操作重复，页面已刷新，请确认后重试'
-    if (error?.code === 'PERMISSION_DENIED' || error?.status === 403) return '当前账号没有执行此操作的权限'
-    if (error?.status === 422 || error?.code === 'TRANSITION_PRECONDITION_FAILED' || error?.code === 'LESSON_COMPLETION_BLOCKED') return friendlyBackendMessage(error.message) || '暂时不能完成这个操作'
-    if (error?.status === 413) return '文件超过系统允许的大小'
-    if (error?.status === 415) return error?.message || '文件格式不受支持'
-    return friendlyBackendMessage(error?.message) || fallback
+    if (presentation.message) notify(presentation.message, toastTypeForError(presentation))
+    return presentation
   }
 
   const runRemote = async (label, action, success = '', onConflict = null) => {
@@ -3350,7 +3339,7 @@ export function useDeliveryWorkflow() {
         return recovered.value ?? true
       }
       if (recovered) return recovered
-      notify(remoteErrorMessage(error), 'error')
+      notifyRemoteError(error)
       return null
     } finally {
       endProcessing(processingToken)
@@ -3373,7 +3362,7 @@ export function useDeliveryWorkflow() {
           // 原始冲突信息仍由统一错误提示展示。
         }
       }
-      notify(remoteErrorMessage(error), 'error')
+      notifyRemoteError(error)
       return false
     } finally {
       endProcessing(processingToken)
@@ -3394,7 +3383,7 @@ export function useDeliveryWorkflow() {
           // 保留原始版本冲突提示。
         }
       }
-      notify(remoteErrorMessage(error), 'error')
+      notifyRemoteError(error)
       return { ok: false, value: null }
     } finally {
       endProcessing(processingToken)
@@ -3542,7 +3531,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateIdentityUser = async (userId, payload = {}) => {
     const current = identityUsers.find((user) => sameId(user.id, userId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const body = {
@@ -3604,7 +3593,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateCampus = async (campusId, payload = {}) => {
     const current = campuses.find((campus) => sameId(campus.id, campusId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const refreshAfterConflict = async () => {
@@ -3638,7 +3627,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateIdentityRole = async (roleId, payload = {}) => {
     const current = identityRoles.find((role) => sameId(role.id, roleId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const outcome = await runIdentity('正在保存角色...', () => api.auth.updateRole(roleId, {
@@ -3655,7 +3644,7 @@ export function useDeliveryWorkflow() {
 
   const remoteReplaceIdentityRolePermissions = async (roleId, version, permissionIds) => {
     if (!identityRoles.some((role) => sameId(role.id, roleId))) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const outcome = await runIdentity('正在保存角色权限...', () => api.auth.replaceRolePermissions(roleId, {
@@ -3962,17 +3951,15 @@ export function useDeliveryWorkflow() {
     const candidates = providers.filter((provider) => provider?.id &&
       String(provider.providerType || provider.type).toUpperCase() === 'BAIDU_NETDISK' &&
       !String(provider.id).startsWith('provider-'))
-    let firstError = null
     await Promise.all(candidates.map(async (provider) => {
       try {
         const status = await api.m5.baiduOAuthStatus(provider.id)
         updateMappedBaiduOAuthStatus(provider.id, status)
-      } catch (error) {
+      } catch {
         // 授权状态读取失败时不把账号误判为可用，后续设置页仍可重试读取。
-        firstError ||= error
       }
     }))
-    if (firstError) notify(remoteErrorMessage(firstError, '百度网盘授权状态加载失败，请稍后重试'), 'error')
+    // 授权状态是设置页的补充信息，失败时由状态卡片保留重试入口，不打断当前页面。
     return candidates
   }
 
@@ -5394,10 +5381,7 @@ export function useDeliveryWorkflow() {
           let bindings = []
           try {
             bindings = await api.wecom.studentGroups(mapped.items.map((item) => item.id))
-          } catch (error) {
-            // 客户群补充信息失败不应阻断学生主列表，但必须让用户知道这部分信息没有加载成功。
-            notify(remoteErrorMessage(error, '学生家长群信息加载失败'), 'error')
-          }
+          } catch { /* 客户群补充信息失败不阻断学生主列表。 */ }
           if (scopeGeneration !== campusScopeGeneration) return null
           const byStudent = new Map((Array.isArray(bindings) ? bindings : []).map((binding) => [String(binding.studentId), {
             ...binding,
@@ -5521,8 +5505,7 @@ export function useDeliveryWorkflow() {
         version: Number(value.version || 0)
       })) : [])
       return teacherSourceMappings
-    } catch (error) {
-      notify(remoteErrorMessage(error, '老师来源映射加载失败'), 'error')
+    } catch {
       return null
     }
   }
@@ -5564,6 +5547,7 @@ export function useDeliveryWorkflow() {
     if (remoteReady.value && !force && pageLoaded.shell) return shellSummary
     const scopeGeneration = campusScopeGeneration
     remoteLoading.value = true
+    pageErrors.shell = ''
     try {
       const results = await Promise.allSettled([
         initialMe ? Promise.resolve(initialMe) : api.auth.me(),
@@ -5596,6 +5580,9 @@ export function useDeliveryWorkflow() {
       pageLoaded.shell = true
       remoteReady.value = true
       return shellSummary
+    } catch (error) {
+      if (scopeGeneration === campusScopeGeneration) pageErrors.shell = remoteErrorMessage(error, '加载失败')
+      throw error
     } finally {
       if (scopeGeneration === campusScopeGeneration) remoteLoading.value = false
     }
@@ -6250,8 +6237,7 @@ export function useDeliveryWorkflow() {
     const result = await runRemote('正在保存界面偏好...', () => api.auth.preferences({
       uiTheme,
       language: preferences.language || 'zh-CN',
-      timezone: preferences.timezone || 'Asia/Shanghai',
-      version: Number(preferences.version || 0)
+      timezone: preferences.timezone || 'Asia/Shanghai'
     }), '', () => api.auth.me().then((me) => { applyMe(me); return me }))
     if (!result) return false
     storedMe.value = { ...storedMe.value, preferences: result }
@@ -9405,7 +9391,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateLesson = async (lessonId, payload = {}) => {
     const current = lessonForInboxId(lessonId)
     if (!current?.id) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     // 显式区分"未传字段沿用原值"和"主动清空关联课程/课程资料"
@@ -9451,7 +9437,7 @@ export function useDeliveryWorkflow() {
   const remoteDeleteLesson = async (lessonId, version) => {
     const current = lessonForInboxId(lessonId)
     if (!current?.id) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return false
     }
     const key = String(current.id)
@@ -9553,7 +9539,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateStudent = async (studentId, payload) => {
     const current = masterRecordFor('students', studentId)
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const result = await runRemote('正在保存学生...', async () => {
@@ -9738,7 +9724,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateClass = async (classId, payload) => {
     const current = masterRecordFor('classes', classId)
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const result = await runRemote('正在保存班级...', () => api.master.updateClass(classId, {
@@ -9795,7 +9781,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateCourseCategory = async (categoryId, payload) => {
     const current = masterRecordFor('courseCategories', categoryId)
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const result = await runRemote('正在保存关联课程...', () => api.master.updateCourseCategory(categoryId, {
@@ -9823,7 +9809,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateCourse = async (courseId, payload) => {
     const current = masterRecordFor('courses', courseId)
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const result = await runRemote('正在保存课程资料...', () => api.master.updateCourse(courseId, {
@@ -9851,7 +9837,7 @@ export function useDeliveryWorkflow() {
     const current = externalLinks.find((item) => sameId(item.id, linkId))
       || directoryPages.externalLinks.items.find((item) => sameId(item.id, linkId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const courseId = payload.courseId !== undefined ? payload.courseId : payload.courseIds?.[0]
@@ -9878,7 +9864,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateTeacher = async (teacherId, payload) => {
     const current = masterRecordFor('teachers', teacherId)
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const result = await runRemote('正在保存老师资料...', () => api.master.updateTeacher(teacherId, { name: payload.name, phone: payload.phone || undefined, title: payload.role || payload.title || '老师', note: payload.note || '', status: payload.status === '停用' ? 'DISABLED' : 'ENABLED', version: current?.version || 0 }), '', () => invalidateResource('teachers'))
@@ -9894,7 +9880,7 @@ export function useDeliveryWorkflow() {
   const remoteBindTeacherAccount = async (teacherId, userId, version) => {
     const current = masterRecordFor('teachers', teacherId)
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const result = await runRemote('正在保存老师账号关联...', () => api.master.bindTeacherAccount(teacherId, {
@@ -9938,7 +9924,7 @@ export function useDeliveryWorkflow() {
     const record = masterRecordFor(entity, recordId)
     const endpoint = masterArchiveApi[entity]?.archive
     if (!record || !endpoint) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const entityLabel = entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : '课程资料'
@@ -9954,7 +9940,7 @@ export function useDeliveryWorkflow() {
     const record = masterRecordFor(entity, recordId)
     const endpoint = masterArchiveApi[entity]?.restore
     if (!record || !endpoint) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const entityLabel = entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : '课程资料'
@@ -10503,7 +10489,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateExtraTask = async (taskId, payload) => {
     const current = extraTaskArchives.find((item) => sameId(item.id, taskId)) || directoryPages.extraTasks.items.find((item) => sameId(item.id, taskId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const ownerId = payload.ownerId || teachers.find((teacher) => teacher.name === payload.owner)?.id
@@ -10522,7 +10508,7 @@ export function useDeliveryWorkflow() {
     const current = extraTaskArchives.find((item) => sameId(item.id, taskId))
       || directoryPages.extraTasks.items.find((item) => sameId(item.id, taskId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return false
     }
     const success = await runRemoteVoid('正在取消课外任务...', () => api.m6.deleteExtraTask(taskId, current.version), '', () => invalidateResource('extraTasks'))
@@ -10554,7 +10540,7 @@ export function useDeliveryWorkflow() {
   const remoteUpdateExtraTaskWork = async (recordId, payload) => {
     const current = extraTaskWorks.find((work) => sameId(work.id, recordId))
     if (!current) {
-      notify('数据已变化，请刷新后重试')
+      notify('操作未完成')
       return null
     }
     const tags = Array.isArray(payload.tags) ? payload.tags : String(payload.tags || '').split(/[，,、]/).map((tag) => tag.trim()).filter(Boolean)
@@ -10583,10 +10569,7 @@ export function useDeliveryWorkflow() {
   })
 
   if (isLoggedIn.value) {
-    void loadShellData().catch((error) => {
-      remoteLoading.value = false
-      notify(remoteErrorMessage(error, '登录状态已失效，请重新登录'), 'error')
-    })
+    void loadShellData().catch(() => {})
   }
 
   const portfolioStudio = usePortfolioStudio({

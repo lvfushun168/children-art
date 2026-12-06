@@ -722,8 +722,8 @@ const loadArchiveReferences = async () => {
       props.state.loadMasterData?.('classes', { archiveState: 'ACTIVE', force: false }),
       props.state.loadClassTypes?.()
     ])
-  } catch (error) {
-    props.state.notify?.(error?.message || '归档筛选条件加载失败，请重试')
+  } catch {
+    // 页面筛选项失败时由对应列表状态负责展示。
     archiveReferencesLoaded.value = false
   }
 }

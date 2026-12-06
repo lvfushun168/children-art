@@ -4961,7 +4961,15 @@ textarea:focus,
 }
 
 .form-field-error {
-  color: var(--color-danger);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .form-field.has-error input,
@@ -4969,6 +4977,16 @@ textarea:focus,
 .form-field.has-error .adaptive-select-trigger,
 .form-field.has-error .app-dp .dp--input {
   border-color: var(--color-danger);
+}
+
+.form-field.has-error.is-shaking {
+  animation: form-field-shake 360ms ease-in-out;
+}
+
+@keyframes form-field-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
 }
 
 /* 统一列表三态：AsyncState */

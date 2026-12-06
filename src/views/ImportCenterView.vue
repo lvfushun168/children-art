@@ -46,8 +46,8 @@ watch(dataType, () => {
 })
 
 onMounted(() => {
-  void Promise.resolve(props.state.loadMasterData?.('teachers', { archiveState: 'ACTIVE', force: true })).catch((error) => {
-    props.state.notify?.(props.state.pageErrors?.teachers || error?.message || '老师列表加载失败，请稍后重试')
+  void Promise.resolve(props.state.loadMasterData?.('teachers', { archiveState: 'ACTIVE', force: true })).catch(() => {
+    // 页面自身的映射区在需要时显示重试状态，不打断导入流程。
   })
   void props.state.loadTeacherSourceMappings?.({ sourceType: 'WHEAT_EXCEL' })
 })
@@ -108,6 +108,15 @@ const processingTitle = computed(() => operation.value === 'confirm' ? '正在�
 const processingDetail = computed(() => operation.value === 'confirm'
   ? '正在写入数据…'
   : '正在读取并检查文件…')
+const teacherLoadError = computed(() => props.state.pageErrors?.['master:teachers'] || props.state.pageErrors?.teachers || '')
+
+const retryTeacherLoad = async () => {
+  try {
+    await props.state.loadMasterData?.('teachers', { archiveState: 'ACTIVE', force: true })
+  } catch {
+    // 错误状态由页面内的重试入口继续保留。
+  }
+}
 
 const relationText = (row) => {
   if (row.type === 'student') return [row.className, row.parent, row.phone].filter(Boolean).join(' · ') || '未填写关联信息'
@@ -350,6 +359,11 @@ const confirmImport = async () => {
         <button v-for="type in ['综合课表', '学生名单', '班级信息']" :key="type" type="button" :class="{ selected: dataType === type }" @click="dataType = type">
           <strong>{{ type }}</strong>
         </button>
+      </div>
+
+      <div v-if="teacherLoadError" class="import-error" role="alert">
+        <strong>加载失败</strong>
+        <button class="secondary" type="button" @click="retryTeacherLoad"><AppIcon name="retry" :size="15" />重试</button>
       </div>
 
 

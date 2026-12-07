@@ -71,6 +71,7 @@ import {
   toApiLessonType,
 } from '../services/mappers'
 import {
+  buildLessonWarningItems,
   isAllStudentsAbsent,
   isLessonArchiveComplete,
   isLessonClosed,
@@ -1612,24 +1613,27 @@ export function useDeliveryWorkflow() {
     return workspaceProgress
   }
 
-  const currentWarnings = computed(() => {
-    const warnings = []
-    if (activeTask.value?.status === '无人到课') return warnings
-    if (!sessionStudents.value.length) warnings.push('当前班级没有学生名单')
-    else if (sessionStudents.value.some((row) => !isAttendanceMarked(row))) warnings.push('仍有学生未确认出勤')
-    if (allStudentsAbsent.value) return warnings
-    if (!materials.value.length && !materialsConfirmedEmpty.value) warnings.push('课堂资料待上传或确认无资料')
-    if (homeworkIsAssigned(homework.value) && !homeworkPlainText(homework.value)) warnings.push('课后任务内容为空')
-    if (attendingRows.value.length && !totalFeedbackReady()) {
-      warnings.push('总课评待自动保存')
-    }
-    attendingRows.value.forEach((row) => {
+  const currentWarningItems = computed(() => buildLessonWarningItems({
+    lessonStatus: activeTask.value?.status,
+    hasRoster: sessionStudents.value.length > 0,
+    attendanceAllMarked: sessionStudents.value.every(isAttendanceMarked),
+    allStudentsAbsent: allStudentsAbsent.value,
+    materialsReady: Boolean(materials.value.length || materialsConfirmedEmpty.value),
+    homeworkMissing: Boolean(homeworkIsAssigned(homework.value) && !homeworkPlainText(homework.value)),
+    hasAttending: attendingRows.value.length > 0,
+    totalFeedbackReady: totalFeedbackReady(),
+    totalFeedbackHasContent: String(totalFeedback.value?.content || '').trim().length > 0,
+    studentFailures: attendingRows.value.map((row) => {
       const student = students.find((item) => sameId(item.id, row.studentId))
-      const name = student?.name || row.studentName || '学生'
-      studentDeliveryFailuresFor(row).forEach((failure) => warnings.push(`${name}${failure}`))
+      return {
+        studentId: row.studentId,
+        studentName: student?.name || row.studentName || '学生',
+        failures: studentDeliveryFailuresFor(row)
+      }
     })
-    return warnings
-  })
+  }))
+
+  const currentWarnings = computed(() => currentWarningItems.value.map((item) => item.label))
 
   const archiveDoneStatuses = ['已同步', '已上传', '已归档', '已生成', '已确认', '免确认', '已免除', '已跳过', '待老师确认发送', '已发送', '人工发送', '发送失败']
   const archiveRecordedStatuses = [...archiveDoneStatuses, '待绑定家长群']
@@ -10778,6 +10782,7 @@ export function useDeliveryWorkflow() {
     steps,
     taskProgress,
     progressForTask,
+    currentWarningItems,
     currentWarnings,
     archiveRunState,
     closeArchiveRun,

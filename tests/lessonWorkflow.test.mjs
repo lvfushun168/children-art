@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  buildLessonWarningItems,
   buildSupervisionDailySeries,
   buildSupervisionScoreDistribution,
   buildSupervisionTeacherRanking,
@@ -419,4 +420,42 @@ test('maps temporary attendance flag, pending auto-republish share state, and in
   })
   assert.equal(batch.rosterInvalidated, true)
   assert.equal(batch.rosterInvalidatedReason, '出勤名单变更，请重新同步网盘')
+})
+
+test('builds clickable archive warning items with target step and student IDs', () => {
+  const items = buildLessonWarningItems({
+    lessonStatus: '处理中',
+    hasRoster: true,
+    attendanceAllMarked: true,
+    allStudentsAbsent: false,
+    materialsReady: true,
+    homeworkMissing: false,
+    hasAttending: true,
+    totalFeedbackReady: false,
+    totalFeedbackHasContent: false,
+    studentFailures: [
+      { studentId: 101, studentName: '书屋李昕媛', failures: ['作品待准备'] },
+      { studentId: 102, studentName: '书屋王妤苏', failures: ['作品处理失败'] }
+    ]
+  })
+
+  assert.deepEqual(items.map((item) => ({
+    stepIndex: item.stepIndex,
+    studentId: item.studentId ?? null,
+    label: item.label
+  })), [
+    { stepIndex: 2, studentId: null, label: '总课评未填写' },
+    { stepIndex: 2, studentId: 101, label: '书屋李昕媛 · 作品待准备' },
+    { stepIndex: 2, studentId: 102, label: '书屋王妤苏 · 作品处理失败' }
+  ])
+
+  const unsavedTotal = buildLessonWarningItems({
+    lessonStatus: '处理中',
+    hasAttending: true,
+    totalFeedbackReady: false,
+    totalFeedbackHasContent: true
+  })
+  assert.equal(unsavedTotal[0].label, '总课评未保存')
+
+  assert.deepEqual(buildLessonWarningItems({ lessonStatus: '无人到课', hasRoster: false }), [])
 })

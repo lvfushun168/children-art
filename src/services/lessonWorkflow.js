@@ -47,6 +47,56 @@ export const studentDeliveryReadiness = ({
   return { ready: failures.length === 0, failures }
 }
 
+// 汇总课次归档前的前置未完成项，附带目标步骤与学生 ID，供归档页直接定位跳转。
+export const buildLessonWarningItems = ({
+  lessonStatus = '',
+  hasRoster = true,
+  attendanceAllMarked = true,
+  allStudentsAbsent = false,
+  materialsReady = true,
+  homeworkMissing = false,
+  hasAttending = false,
+  totalFeedbackReady = true,
+  totalFeedbackHasContent = false,
+  studentFailures = []
+} = {}) => {
+  const items = []
+  if (lessonStatus === '无人到课' || toApiLessonStatus(lessonStatus) === 'CANCELED') return items
+  if (!hasRoster) {
+    items.push({ key: 'no-roster', stepIndex: 1, stepTitle: '课次与出勤', label: '无学生名单' })
+  } else if (!attendanceAllMarked) {
+    items.push({ key: 'attendance', stepIndex: 1, stepTitle: '课次与出勤', label: '出勤未确认' })
+  }
+  if (allStudentsAbsent) return items
+  if (!materialsReady) {
+    items.push({ key: 'materials', stepIndex: 0, stepTitle: '课堂素材', label: '课堂素材待完善' })
+  }
+  if (homeworkMissing) {
+    items.push({ key: 'homework', stepIndex: 3, stepTitle: '课后任务与家长页面', label: '课后任务为空' })
+  }
+  if (hasAttending && !totalFeedbackReady) {
+    items.push({
+      key: 'total-feedback',
+      stepIndex: 2,
+      stepTitle: '学生作品与课评',
+      label: totalFeedbackHasContent ? '总课评未保存' : '总课评未填写'
+    })
+  }
+  studentFailures.forEach((entry) => {
+    const name = String(entry?.studentName || '学生').trim() || '学生'
+    ;(entry?.failures || []).forEach((failure, index) => {
+      items.push({
+        key: `student-${entry.studentId ?? name}-${index}`,
+        stepIndex: 2,
+        stepTitle: '学生作品与课评',
+        studentId: entry.studentId ?? null,
+        label: `${name} · ${failure}`
+      })
+    })
+  })
+  return items
+}
+
 export const lessonArchiveGuard = (status) => {
   const normalizedStatus = toApiLessonStatus(status)
   if (normalizedStatus === 'PROCESSING') {

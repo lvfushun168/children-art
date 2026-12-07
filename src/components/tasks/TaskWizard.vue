@@ -232,6 +232,32 @@ const noAttendanceBreakdown = computed(() => {
   return { total: rows.length, leave, absent }
 })
 const wheatChecklistStatus = computed(() => props.state.archiveChecklist?.wheatTrace?.status || '免确认')
+const archiveWarningItems = computed(() => {
+  if (Array.isArray(props.state.currentWarningItems)) return props.state.currentWarningItems
+  return (props.state.currentWarnings || []).map((label, index) => ({
+    key: `warning-${index}`,
+    stepIndex: null,
+    studentId: null,
+    label
+  }))
+})
+// 点击归档页的未完成项标签时，直接选中对应学生并跳回目标步骤。
+const jumpToWarning = (item) => {
+  if (item?.studentId != null) {
+    props.state.activeStudentId = item.studentId
+  }
+  if (typeof item?.stepIndex === 'number') {
+    goToStep(item.stepIndex)
+  }
+}
+const archiveFinishDisabledTitle = computed(() => {
+  if (props.state.archiveChecklistReady) return undefined
+  const blockers = [
+    ...(props.state.currentWarnings || []),
+    ...(props.state.archiveChecklistPending || [])
+  ]
+  return blockers.length ? blockers.slice(0, 3).join('、') : undefined
+})
 
 watch(() => props.state.activeTask?.id, () => {
   noAttendanceReason.value = ''
@@ -1342,8 +1368,21 @@ watch(homeworkEditorOpen, async (open) => {
             <div class="progress-track slim">
               <i :style="{ width: `${state.archiveChecklistProgress.percent}%` }"></i>
             </div>
-            <div v-if="state.currentWarnings.length" class="archive-blocker">
-              <strong>还有 {{ state.currentWarnings.length }} 项内容未完成</strong>
+            <div v-if="archiveWarningItems.length" class="archive-blocker">
+              <strong>还有 {{ archiveWarningItems.length }} 项未完成</strong>
+              <div class="archive-blocker-list">
+                <button
+                  v-for="item in archiveWarningItems"
+                  :key="item.key"
+                  type="button"
+                  class="archive-blocker-item"
+                  :disabled="typeof item.stepIndex !== 'number'"
+                  @click="jumpToWarning(item)"
+                >
+                  <span>{{ item.label }}</span>
+                  <AppIcon v-if="typeof item.stepIndex === 'number'" name="next" :size="13" />
+                </button>
+              </div>
             </div>
             <div v-else-if="!state.archiveChecklistReady" class="archive-result-status">
               <strong>待完成项</strong>
@@ -1669,8 +1708,42 @@ watch(homeworkEditorOpen, async (open) => {
         <button v-if="state.currentStep < state.steps.length - 1" class="primary" :disabled="state.isProcessing" @click="state.nextStep"><AppIcon name="next" :size="15" />下一步</button>
         <button v-else-if="lessonNoAttendance" class="secondary" type="button" @click="emit('back')"><AppIcon name="check" :size="16" />返回列表</button>
         <button v-else-if="state.allStudentsAbsent" class="primary" type="button" :disabled="state.isProcessing" @click="finishNoAttendanceArchiveAndExit"><AppIcon name="check" :size="16" />按无人到课归档</button>
-        <button v-else class="primary" :disabled="state.isProcessing || state.archiveRunState?.phase === 'running' || !state.archiveChecklistReady" :title="!state.archiveChecklistReady ? '请先在小麦完成消课，再返回当前页面确认' : undefined" @click="finishArchiveAndExit"><AppIcon name="check" :size="16" />完成归档</button>
+        <button v-else class="primary" :disabled="state.isProcessing || state.archiveRunState?.phase === 'running' || !state.archiveChecklistReady" :title="archiveFinishDisabledTitle" @click="finishArchiveAndExit"><AppIcon name="check" :size="16" />完成归档</button>
       </footer>
     </template>
   </section>
 </template>
+
+<style scoped>
+.archive-blocker-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.archive-blocker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-status-warning-text) 28%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  color: var(--color-status-warning-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.archive-blocker-item:hover:not(:disabled) {
+  border-color: var(--color-status-warning-text);
+  background: var(--color-surface);
+}
+
+.archive-blocker-item:disabled {
+  cursor: default;
+}
+</style>

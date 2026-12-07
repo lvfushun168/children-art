@@ -1,3 +1,4 @@
+import { addMonths, addYears } from 'date-fns'
 import {
   addDaysValue,
   endOfMonthValue,
@@ -7,6 +8,33 @@ import {
   startOfWeekValue,
   toDateValue
 } from './scheduleCalendar.js'
+
+// 固定排课单次最大跨度，与后端 plusDays(366) 校验保持一致。
+export const LESSON_GENERATION_MAX_DAYS = 366
+
+// 固定排课快捷结束日期选项。
+export const LESSON_GENERATION_DURATION_PRESETS = [
+  { key: 'monthEnd', label: '本月底' },
+  { key: 'quarter', label: '一个季度后' },
+  { key: 'halfYear', label: '半年后' },
+  { key: 'year', label: '一年后' }
+]
+
+// 根据开始日期与快捷周期推算结束日期（自然同月同日，月末由 date-fns 自动截断）。
+export const computeGenerationEndDate = (startDate, presetKey) => {
+  const base = parseDateValue(startDate)
+  if (!base) return ''
+  if (presetKey === 'monthEnd') return endOfMonthValue(startDate)
+  if (presetKey === 'quarter') return toDateValue(addMonths(base, 3))
+  if (presetKey === 'halfYear') return toDateValue(addMonths(base, 6))
+  if (presetKey === 'year') return toDateValue(addYears(base, 1))
+  return ''
+}
+
+// 计算固定排课允许选择的最晚结束日期。
+export const maxGenerationEndDate = (startDate) => (
+  parseDateValue(startDate) ? addDaysValue(startDate, LESSON_GENERATION_MAX_DAYS) : ''
+)
 
 export const todayValue = () => toDateValue(new Date())
 

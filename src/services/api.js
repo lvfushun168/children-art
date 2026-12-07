@@ -85,6 +85,7 @@ export const api = {
     updateCourseCategory: (categoryId, body) => request(`/course-categories/${id(categoryId)}`, { method: 'PATCH', body }),
     archiveCourseCategory: (categoryId, body) => request(`/course-categories/${id(categoryId)}/archive`, { method: 'POST', body }),
     restoreCourseCategory: (categoryId, body) => request(`/course-categories/${id(categoryId)}/restore`, { method: 'POST', body }),
+    reorderCourseCategories: (body) => request('/course-categories/reorder', { method: 'PUT', body }),
     courses: (params) => page('/courses', params),
     course: (courseId) => request(`/courses/${id(courseId)}`),
     createCourse: (body) => request('/courses', { method: 'POST', body }),

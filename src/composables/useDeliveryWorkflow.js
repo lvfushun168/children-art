@@ -9766,15 +9766,30 @@ export function useDeliveryWorkflow() {
     return result
   }
 
-  // 新增班级关联课程类别（课包）
+  // 新增班级关联课程类别（课包），后端默认追加到末尾，前端同步保持末尾顺序。
   const remoteAddCourseCategory = async (payload) => {
     const result = await runRemote('正在创建关联课程...', () => api.master.createCourseCategory({
       name: String(payload?.name || '').trim()
     }), '', () => invalidateResource('courseCategories'))
     if (!result) return null
     const category = mapCourseCategory(result)
-    prependOrReplaceRecord(courseCategories, category)
+    const existingIndex = courseCategories.findIndex((item) => sameId(item.id, category.id))
+    if (existingIndex >= 0) courseCategories.splice(existingIndex, 1, category)
+    else courseCategories.push(category)
     return category
+  }
+
+  // 调整当前校区关联课程展示顺序并同步全局缓存与列表。
+  const remoteReorderCourseCategories = async (orderedIds = []) => {
+    const ids = orderedIds.map((item) => String(item)).filter(Boolean)
+    if (!ids.length) return null
+    const result = await runRemote('正在保存排序...', () => api.master.reorderCourseCategories({ ids }), '', () => invalidateResource('courseCategories'))
+    if (!Array.isArray(result)) return null
+    const mapped = result.map(mapCourseCategory)
+    replaceReactive(courseCategories, mapped)
+    directoryPages.courseCategories.items = mapped.slice(0, directoryPages.courseCategories.pageSize || 20)
+    directoryPages.courseCategories.total = mapped.length
+    return mapped
   }
 
   // 编辑班级关联课程类别（课包）
@@ -10944,6 +10959,7 @@ export function useDeliveryWorkflow() {
     generateLessonGeneration,
     addCourseCategory: remoteAddCourseCategory,
     updateCourseCategory: remoteUpdateCourseCategory,
+    reorderCourseCategories: remoteReorderCourseCategories,
     addCourse: remoteAddCourse,
     updateCourse: remoteUpdateCourse,
     addExternalLink: remoteAddExternalLink,

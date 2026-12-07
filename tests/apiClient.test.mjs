@@ -15,7 +15,7 @@ const { api } = await import('../src/services/api.js')
 const { downloadProtectedFile } = await import('../src/services/fileService.js')
 const { clearProtectedMediaCache, protectedMediaUrl } = await import('../src/services/protectedMediaCache.js')
 const { rememberLocalOriginal } = await import('../src/services/localOriginalCache.js')
-const { mapArchiveRecord, mapArchiveVersion, mapArtwork, mapAsset, mapCloudArchiveBatch, mapCloudArchiveJob, mapCourse, mapExternalLink, mapFeedback, mapHomework, mapIdentityPermission, mapJob, mapLesson, mapPage, mapPreparationMemory, mapQualityReview, mapSharePage, mapSupervisionLesson, mapTeacherArchive, mapTodo, mapTotalFeedback, mapTouchTask, mapWheat, sameId } = await import('../src/services/mappers.js')
+const { mapArchiveRecord, mapArchiveVersion, mapArtwork, mapAsset, mapCloudArchiveBatch, mapCloudArchiveJob, mapCourse, mapCourseCategory, mapExternalLink, mapFeedback, mapHomework, mapIdentityPermission, mapJob, mapLesson, mapPage, mapPreparationMemory, mapQualityReview, mapSharePage, mapSupervisionLesson, mapTeacherArchive, mapTodo, mapTotalFeedback, mapTouchTask, mapWheat, sameId } = await import('../src/services/mappers.js')
 
 const response = (status, payload, contentType = 'application/json') => ({
   status,
@@ -1001,4 +1001,26 @@ test('calls temporary roster add/remove and auto-republish share-page endpoints'
   assert.equal(calls[1].options.method, 'DELETE')
   assert.equal(calls[2].url, '/api/v1/lessons/205/share-page/auto-republish')
   assert.equal(calls[2].options.method, 'POST')
+})
+
+test('reorders course categories and maps sortOrder cleanly', async () => {
+  let received
+  globalThis.fetch = async (url, options) => {
+    received = { url, options }
+    return response(200, {
+      data: [
+        { id: '2', name: '西盛梦地美术课', status: 'ENABLED', sortOrder: 1, version: 1, activeClassCount: 38 },
+        { id: '1', name: '软件开发课程1', status: 'ENABLED', sortOrder: 2, version: 1, activeClassCount: 2 }
+      ],
+      meta: {},
+      error: null
+    })
+  }
+
+  const result = await api.master.reorderCourseCategories({ ids: ['2', '1'] })
+
+  assert.equal(received.url, '/api/v1/course-categories/reorder')
+  assert.equal(received.options.method, 'PUT')
+  assert.deepEqual(JSON.parse(received.options.body), { ids: ['2', '1'] })
+  assert.deepEqual(result.map(mapCourseCategory).map((item) => [item.id, item.sortOrder]), [[2, 1], [1, 2]])
 })

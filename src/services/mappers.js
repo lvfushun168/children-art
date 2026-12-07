@@ -216,6 +216,7 @@ export const mapCourseCategory = (value = {}) => ({
   ...value,
   id: safeUiId(value.id),
   name: value.name || '',
+  sortOrder: Number(value.sortOrder || 0),
   activeClassCount: Number(value.activeClassCount || 0),
   status: ({ ACTIVE: '启用', ENABLED: '启用', DISABLED: '停用' }[value.status] || value.status || '启用'),
   archived: Boolean(value.archivedAt || value.archived),

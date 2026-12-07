@@ -130,6 +130,25 @@ const records = computed(() => {
 })
 
 const activeItems = (items = []) => items.filter((item) => !item.archived)
+const enabledCourseCategories = computed(() =>
+  activeItems(props.state.courseCategories || []).filter((item) => item.status === '启用')
+)
+const defaultCourseCategoryId = computed(() => {
+  // 在关联课程完整列表视图中直接按当前顺序计算默认项，拖拽或移动时可即时同步徽标。
+  if (
+    props.entity === 'courseCategories'
+    && archiveState.value === 'ACTIVE'
+    && statusInput.value === 'all'
+    && !queryInput.value.trim()
+    && directoryState.value.page === 1
+  ) {
+    return records.value.find((item) => !item.archived && item.status === '启用')?.id ?? null
+  }
+  return enabledCourseCategories.value[0]?.id ?? null
+})
+const reorderingCourseCategories = ref(false)
+const draggingCategoryId = ref(null)
+const dragOverCategoryId = ref(null)
 
 const selected = computed(() => detailRecord.value || records.value.find((item) => sameId(item.id, selectedId.value)) || null)
 const directoryState = computed(() => props.state.directoryPages?.[props.entity] || { page: 1, pageSize: 20, total: 0, items: [] })
@@ -140,6 +159,16 @@ const canEditMasterData = computed(() => {
   return permissions.includes('masterdata.edit')
 })
 const canGenerateLessons = computed(() => canEditMasterData.value && (props.state.canEditLessons?.value ?? props.state.canEditLessons) !== false)
+const canReorderCourseCategories = computed(() => (
+  props.entity === 'courseCategories'
+  && canEditMasterData.value
+  && archiveState.value === 'ACTIVE'
+  && statusInput.value === 'all'
+  && !queryInput.value.trim()
+  && records.value.length > 1
+  && directoryState.value.page === 1
+  && directoryState.value.total <= records.value.length
+))
 const closeGenerationDialog = (result) => {
   showGenerationDialog.value = false
   props.state.notify?.(`新生成 ${result?.createdCount || 0} 节，已有 ${result?.existingCount || 0} 节，跳过 ${result?.skippedCount || 0} 节`)
@@ -227,7 +256,7 @@ const blankDraft = () => {
       name: '',
       scheduleSlots: [],
       teacherId: activeItems(props.state.teachers)[0]?.id,
-      courseCategoryId: activeItems(props.state.courseCategories)[0]?.id ?? null,
+      courseCategoryId: defaultCourseCategoryId.value,
       status: '筹备中',
       studentIds: []
     }
@@ -935,6 +964,98 @@ const toggleStudentInClass = (studentId) => {
 }
 
 const className = (classId) => props.state.classes.find((item) => sameId(item.id, classId))?.name || '未分班'
+const classCourseCategoryOptions = computed(() => {
+  const options = enabledCourseCategories.value.map((item) => ({ label: item.name, value: item.id }))
+  // 历史班级若已绑定停用或已归档的关联课程，保留当前选项避免回显丢失。
+  if (draft.value.courseCategoryId && !options.some((item) => sameId(item.value, draft.value.courseCategoryId))) {
+    const current = (props.state.courseCategories || []).find((item) => sameId(item.id, draft.value.courseCategoryId))
+    options.push({
+      label: current?.name || draft.value.courseCategoryName || '当前关联课程',
+      value: draft.value.courseCategoryId
+    })
+  }
+  return [{ label: '暂不关联课程', value: null }, ...options]
+})
+
+// 提交关联课程的新顺序：先乐观更新本地列表，失败时自动回滚。
+const commitCourseCategoryOrder = async (nextIds) => {
+  if (reorderingCourseCategories.value || !canReorderCourseCategories.value) return
+  const currentIds = records.value.map((item) => String(item.id))
+  const normalizedNext = nextIds.map((item) => String(item))
+  if (currentIds.length !== normalizedNext.length || currentIds.every((id, index) => id === normalizedNext[index])) return
+  const previousItems = [...records.value]
+  const byId = new Map(previousItems.map((item) => [String(item.id), item]))
+  const optimistic = normalizedNext.map((id) => byId.get(id)).filter(Boolean)
+  if (props.state.directoryPages?.courseCategories) {
+    props.state.directoryPages.courseCategories.items = optimistic
+  }
+  reorderingCourseCategories.value = true
+  try {
+    const updated = await props.state.reorderCourseCategories?.(normalizedNext)
+    if (!updated) {
+      if (props.state.directoryPages?.courseCategories) {
+        props.state.directoryPages.courseCategories.items = previousItems
+      }
+      return
+    }
+    if (selected.value) {
+      const fresh = updated.find((item) => sameId(item.id, selected.value.id))
+      if (fresh) {
+        detailRecord.value = fresh
+        if (mode.value !== 'new') setDraft(fresh)
+      }
+    }
+  } finally {
+    reorderingCourseCategories.value = false
+  }
+}
+
+const moveCourseCategory = (index, delta) => {
+  const targetIndex = index + delta
+  if (targetIndex < 0 || targetIndex >= records.value.length) return
+  const nextIds = records.value.map((item) => String(item.id))
+  const [moved] = nextIds.splice(index, 1)
+  nextIds.splice(targetIndex, 0, moved)
+  void commitCourseCategoryOrder(nextIds)
+}
+
+const onCategoryDragStart = (record, event) => {
+  if (!canReorderCourseCategories.value || reorderingCourseCategories.value) return
+  draggingCategoryId.value = record.id
+  if (event?.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(record.id))
+  }
+}
+
+const onCategoryDragOver = (record, event) => {
+  if (!canReorderCourseCategories.value || draggingCategoryId.value === null) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverCategoryId.value = record.id
+}
+
+const onCategoryDrop = (record, event) => {
+  if (!canReorderCourseCategories.value || draggingCategoryId.value === null) return
+  event.preventDefault()
+  const sourceId = draggingCategoryId.value
+  draggingCategoryId.value = null
+  dragOverCategoryId.value = null
+  if (sameId(sourceId, record.id)) return
+  const nextIds = records.value.map((item) => String(item.id))
+  const fromIndex = nextIds.findIndex((id) => sameId(id, sourceId))
+  const toIndex = nextIds.findIndex((id) => sameId(id, record.id))
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return
+  const [moved] = nextIds.splice(fromIndex, 1)
+  nextIds.splice(toIndex, 0, moved)
+  void commitCourseCategoryOrder(nextIds)
+}
+
+const onCategoryDragEnd = () => {
+  draggingCategoryId.value = null
+  dragOverCategoryId.value = null
+}
+
 const courseCategoryName = (categoryId) => (props.state.courseCategories || []).find((item) => sameId(item.id, categoryId))?.name || '待关联'
 const courseTitle = (courseId) => props.state.courses.find((item) => sameId(item.id, courseId))?.title || '待配置'
 const teacherName = (teacherId) => props.state.teachers.find((item) => sameId(item.id, teacherId))?.name || '待配置'
@@ -1029,6 +1150,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
         <table class="directory-table">
           <thead>
             <tr>
+              <th v-if="canReorderCourseCategories" class="category-sort-col" aria-label="排序"></th>
               <th>{{ entity === 'teachers' ? '老师' : entity === 'students' ? '学生' : entity === 'classes' ? '班级' : entity === 'courseCategories' ? '关联课程' : entity === 'externalLinks' ? '学习资源' : '课程资料' }}</th>
               <th v-if="entity === 'teachers'">职称</th>
               <th v-if="entity === 'students'">家长电话</th>
@@ -1042,8 +1164,31 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
             </tr>
           </thead>
           <tbody>
-            <tr v-for="record in records" :key="record.id" class="directory-table-row" :class="{ active: sameId(selected?.id, record.id) }" @click="selectRecord(record)">
-              <td><strong>{{ record.name || record.title }}</strong></td>
+            <tr
+              v-for="record in records"
+              :key="record.id"
+              class="directory-table-row"
+              :class="{
+                active: sameId(selected?.id, record.id),
+                'category-row-dragging': canReorderCourseCategories && sameId(draggingCategoryId, record.id),
+                'category-row-drag-over': canReorderCourseCategories && sameId(dragOverCategoryId, record.id) && !sameId(draggingCategoryId, record.id)
+              }"
+              :draggable="canReorderCourseCategories && !reorderingCourseCategories"
+              @click="selectRecord(record)"
+              @dragstart="onCategoryDragStart(record, $event)"
+              @dragover="onCategoryDragOver(record, $event)"
+              @drop="onCategoryDrop(record, $event)"
+              @dragend="onCategoryDragEnd"
+            >
+              <td v-if="canReorderCourseCategories" class="category-sort-cell" @click.stop>
+                <span class="category-drag-handle" aria-hidden="true"><AppIcon name="drag" :size="15" /></span>
+              </td>
+              <td>
+                <span class="directory-name-cell">
+                  <strong>{{ record.name || record.title }}</strong>
+                  <span v-if="entity === 'courseCategories' && sameId(record.id, defaultCourseCategoryId)" class="category-default-badge">默认</span>
+                </span>
+              </td>
               <td v-if="entity === 'teachers'">{{ record.role || record.title || '老师' }}</td>
               <td v-if="entity === 'students'">{{ record.phone || '—' }}</td>
               <td v-if="entity === 'classes'">{{ record.classTypeName || '—' }} · {{ record.teacherName || teacherName(record.teacherId) }}</td>
@@ -1064,16 +1209,41 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
           </tbody>
         </table>
         <div class="directory-mobile-cards">
-          <button v-for="record in records" :key="record.id" type="button" class="directory-card" :class="{ active: sameId(selected?.id, record.id) }" @click="selectRecord(record)">
-            <strong>{{ record.name || record.title }}</strong>
-            <span v-if="entity === 'teachers'">{{ record.role || '老师' }} · {{ record.userId ? '已绑定账号' : '未绑定账号' }} · {{ record.classCount || 0 }} 个班</span>
-            <span v-if="entity === 'students'">{{ record.phone || '无家长电话' }} · {{ record.classCount || 0 }} 个班 · {{ record.archiveWorkCount || 0 }} 件作品 · 家长群：{{ wecomGroupSummary(record.wecomGroup) }}</span>
-            <span v-if="entity === 'classes'">{{ record.teacherName || teacherName(record.teacherId) }} · {{ record.courseCategoryName || courseCategoryName(record.courseCategoryId) }} · {{ record.studentCount || 0 }} 人</span>
-            <span v-if="entity === 'courseCategories'">{{ record.activeClassCount || 0 }} 个在读班级</span>
-            <span v-if="entity === 'courses'">{{ record.age || '未设置年龄段' }} · {{ record.lessonCount || 0 }} 节关联课次 · {{ record.externalLinkCount || 0 }} 条学习资源</span>
-            <span v-if="entity === 'externalLinks'">{{ record.courseTitle || courseTitle(record.courseId) }} · {{ record.url }}</span>
-            <AppStatusTag :status="record.archived ? '已归档' : record.status" />
-          </button>
+          <div v-for="(record, index) in records" :key="record.id" class="directory-card-row">
+            <button type="button" class="directory-card" :class="{ active: sameId(selected?.id, record.id) }" @click="selectRecord(record)">
+              <span class="directory-name-cell">
+                <strong>{{ record.name || record.title }}</strong>
+                <span v-if="entity === 'courseCategories' && sameId(record.id, defaultCourseCategoryId)" class="category-default-badge">默认</span>
+              </span>
+              <span v-if="entity === 'teachers'">{{ record.role || '老师' }} · {{ record.userId ? '已绑定账号' : '未绑定账号' }} · {{ record.classCount || 0 }} 个班</span>
+              <span v-if="entity === 'students'">{{ record.phone || '无家长电话' }} · {{ record.classCount || 0 }} 个班 · {{ record.archiveWorkCount || 0 }} 件作品 · 家长群：{{ wecomGroupSummary(record.wecomGroup) }}</span>
+              <span v-if="entity === 'classes'">{{ record.teacherName || teacherName(record.teacherId) }} · {{ record.courseCategoryName || courseCategoryName(record.courseCategoryId) }} · {{ record.studentCount || 0 }} 人</span>
+              <span v-if="entity === 'courseCategories'">{{ record.activeClassCount || 0 }} 个在读班级</span>
+              <span v-if="entity === 'courses'">{{ record.age || '未设置年龄段' }} · {{ record.lessonCount || 0 }} 节关联课次 · {{ record.externalLinkCount || 0 }} 条学习资源</span>
+              <span v-if="entity === 'externalLinks'">{{ record.courseTitle || courseTitle(record.courseId) }} · {{ record.url }}</span>
+              <AppStatusTag :status="record.archived ? '已归档' : record.status" />
+            </button>
+            <div v-if="canReorderCourseCategories" class="category-mobile-sort">
+              <button
+                class="ghost icon-only"
+                type="button"
+                aria-label="上移"
+                :disabled="index === 0 || reorderingCourseCategories"
+                @click="moveCourseCategory(index, -1)"
+              >
+                <AppIcon name="move-up" :size="15" />
+              </button>
+              <button
+                class="ghost icon-only"
+                type="button"
+                aria-label="下移"
+                :disabled="index === records.length - 1 || reorderingCourseCategories"
+                @click="moveCourseCategory(index, 1)"
+              >
+                <AppIcon name="move-down" :size="15" />
+              </button>
+            </div>
+          </div>
         </div>
         <PaginationBar :page="directoryState.page" :page-size="directoryState.pageSize" :total="directoryState.total" :loading="state.directoryLoading?.[entity]" @change="loadDirectory" @size-change="changePageSize" />
       </div>
@@ -1308,7 +1478,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
               <span class="form-select-label">关联课程</span>
               <AdaptiveSelect
                 v-model="draft.courseCategoryId"
-                :options="[{ label: '暂不关联课程', value: null }, ...activeItems(state.courseCategories).map((item) => ({ label: item.name, value: item.id }))]"
+                :options="classCourseCategoryOptions"
                 :disabled="formReadonly"
               />
             </div>
@@ -1390,7 +1560,6 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
               <AdaptiveSelect v-model="draft.status" :options="['启用', '停用']" :disabled="formReadonly" />
             </div>
           </div>
-          <small class="field-hint">用于区分班级所绑定的课程类别（课包），如“综合视觉素养课（美术）”、“书法”；单节课程的主题与材料请在“课程资料”中维护。</small>
         </section>
       </template>
 
@@ -1568,3 +1737,75 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
     </div>
   </DirectoryDrawer>
 </template>
+
+<style scoped>
+.category-sort-col,
+.category-sort-cell {
+  width: 36px;
+  padding-right: 0;
+}
+
+.category-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+  cursor: grab;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.category-drag-handle:active {
+  cursor: grabbing;
+}
+
+.category-row-dragging {
+  opacity: 0.45;
+}
+
+.category-row-drag-over td {
+  box-shadow: inset 0 2px 0 0 var(--color-primary);
+}
+
+.directory-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.directory-card .directory-name-cell {
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.category-default-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.directory-card-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.directory-card-row .directory-card {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.category-mobile-sort {
+  display: grid;
+  gap: 6px;
+  align-content: center;
+  flex: none;
+}
+</style>

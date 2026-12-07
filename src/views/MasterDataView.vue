@@ -1298,7 +1298,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
           <div class="form-grid">
             <label>
               <span>班级名<RequiredMark /></span>
-              <input v-model="draft.name" placeholder="例如：周六上午启蒙一班" :disabled="formReadonly" />
+              <input v-model="draft.name" placeholder="格式：老师名称+周几+班型+具体时间" :disabled="formReadonly" />
             </label>
             <div class="form-select-field">
               <span class="form-select-label">任课老师</span>

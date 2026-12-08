@@ -144,12 +144,8 @@ export const buildParentRichContent = async (blocks, loadImage, { transformImage
       if (!/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(dataUrl)) {
         throw new Error('图片格式无法写入图文剪贴板')
       }
-      html.push(`<p><img src="${dataUrl}" alt="${escapeHtml(block.text || `${isArtwork ? '作品' : '课堂记录'}${index}`)}"></p>`)
-      plain.push(`[${isArtwork ? '作品' : '课堂记录'}图片 ${index}]`)
-      if (block.text) {
-        html.push(`<p>${textHtml(block.text)}</p>`)
-        plain.push(block.text)
-      }
+      // 【詹詹】老师要求：复制课评图文时不保留任何图片标题或文件名。
+      html.push(`<p><img src="${dataUrl}" alt=""></p>`)
     } else if (block.type === 'PERSONAL_FEEDBACK') {
       html.push(`<p>${textHtml(block.text)}</p>`)
       plain.push(block.text)

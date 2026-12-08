@@ -5,6 +5,7 @@ import LoadingSpinner from '../components/common/LoadingSpinner.vue'
 import HighlightMark from '../components/common/HighlightMark.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useBackLayer } from '../composables/useBackLayer'
+import { useAutoFilter } from '../composables/useAutoFilter'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStatusTag from '../components/common/AppStatusTag.vue'
 import PageHead from '../components/layout/PageHead.vue'
@@ -59,7 +60,7 @@ const isEditingWork = ref(false)
 const workEditError = ref('')
 const initialWorkDraft = ref('')
 const lessonFilter = reactive({ classId: 'all', teacher: 'all', dateStart: '', dateEnd: '' })
-const effectFilter = reactive({ teacher: 'all', classId: 'all', classTypeId: 'all', status: 'all', dateStart: '', dateEnd: '' })
+const effectFilter = reactive({ teacher: 'all', classId: 'all', classTypeId: 'all', status: 'all', courseKeyword: '', dateStart: '', dateEnd: '' })
 const workDraft = reactive({
   title: '',
   description: '',
@@ -235,10 +236,14 @@ const loadTeacherEffects = async (page = 1, pageSize = effectPage.value.pageSize
     classId: effectFilter.classId === 'all' ? undefined : effectFilter.classId,
     classTypeId: effectFilter.classTypeId === 'all' ? undefined : effectFilter.classTypeId,
     status: effectFilter.status === 'all' ? undefined : effectFilter.status,
+    courseKeyword: effectFilter.courseKeyword.trim() || undefined,
     dateFrom: effectFilter.dateStart || undefined,
     dateTo: effectFilter.dateEnd || undefined
   })
 }
+const { flush: applyEffectFiltersNow } = useAutoFilter(() => loadTeacherEffects(1), {
+  debounced: [() => effectFilter.courseKeyword]
+})
 const selectFirstIfMissing = () => loadStudentWorks(1)
 const resetWorkFilters = () => {
   Object.assign(props.state.archiveFilter, { studentId: 'all', classId: 'all', teacher: 'all', dateStart: '', dateEnd: '', sourceType: 'all', highlightOnly: false, frameStatus: 'all' })
@@ -249,8 +254,8 @@ const resetLessonFilters = () => {
   return loadLessonArchives(1)
 }
 const resetEffectFilters = () => {
-  Object.assign(effectFilter, { teacher: 'all', classId: 'all', classTypeId: 'all', status: 'all', dateStart: '', dateEnd: '' })
-  return loadTeacherEffects(1)
+  Object.assign(effectFilter, { teacher: 'all', classId: 'all', classTypeId: 'all', status: 'all', courseKeyword: '', dateStart: '', dateEnd: '' })
+  return applyEffectFiltersNow()
 }
 
 const workFilterTags = computed(() => {
@@ -365,6 +370,16 @@ const lessonFilterTags = computed(() => [
 ].filter(Boolean))
 
 const effectFilterTags = computed(() => [
+  effectFilter.courseKeyword.trim()
+    ? {
+        key: 'courseKeyword',
+        label: `课程名称：${effectFilter.courseKeyword.trim()}`,
+        onRemove: () => {
+          effectFilter.courseKeyword = ''
+          void applyEffectFiltersNow()
+        }
+      }
+    : null,
   buildSelectFilterTag({
     key: 'teacher',
     prefix: '老师',
@@ -915,8 +930,12 @@ useBackLayer(() => showEffectDrawer.value && Boolean(selectedEffect.value), () =
       :mobile-summary="effectFilterSummary"
       :active-filters="effectFilterTags"
       :result-count="effectPage.total"
+      @submit="applyEffectFiltersNow"
       @reset="resetEffectFilters"
     >
+      <FilterField label="课程名称" kind="search">
+        <input v-model="effectFilter.courseKeyword" placeholder="输入课程名称" />
+      </FilterField>
       <FilterField label="老师">
         <AdaptiveSelect v-model="effectFilter.teacher" :options="teacherFilterOptions" @change="loadTeacherEffects(1)" />
       </FilterField>

@@ -175,6 +175,7 @@ const closeGenerationDialog = (result) => {
 }
 const entityLabel = computed(() => ({ teachers: '老师', students: '学生', classes: '班级', courseCategories: '关联课程', courses: '课程资料', externalLinks: '学习资源' }[props.entity] || '记录'))
 const isArchivableEntity = computed(() => props.entity !== 'externalLinks')
+const showArchiveFilter = computed(() => isArchivableEntity.value && props.entity !== 'students')
 const draftSnapshot = (value) => JSON.stringify(value || {})
 const isDirty = computed(() => mode.value !== 'detail' && draftBaseline.value !== draftSnapshot(draft.value))
 const formReadonly = computed(() => mode.value === 'detail' || detailLoading.value || saving.value || !canEditMasterData.value)
@@ -440,7 +441,10 @@ const buildDirectoryFilters = () => {
     query: queryInput.value.trim() || undefined,
     status: statusInput.value === 'all' ? undefined : statusInput.value,
   }
-  if (props.entity === 'students' && classInput.value !== 'all') filters.classId = classInput.value
+  if (props.entity === 'students') {
+    if (teacherInput.value !== 'all') filters.teacherId = teacherInput.value
+    if (classInput.value !== 'all') filters.classId = classInput.value
+  }
   if (props.entity === 'classes') {
     if (teacherInput.value !== 'all') filters.teacherId = teacherInput.value
     if (courseCategoryInput.value !== 'all') filters.courseCategoryId = courseCategoryInput.value
@@ -602,7 +606,7 @@ const activeFilterTags = computed(() => {
       options: statusOptions.value,
       onRemove: () => { statusInput.value = 'all' }
     }),
-    isArchivableEntity.value
+    showArchiveFilter.value
       ? buildSelectFilterTag({
           key: 'archive',
           prefix: '归档',
@@ -614,13 +618,22 @@ const activeFilterTags = computed(() => {
       : null
   ]
   if (props.entity === 'students') {
-    tags.push(buildSelectFilterTag({
-      key: 'class',
-      prefix: '班级',
-      value: classInput.value,
-      options: studentClassFilterOptions.value,
-      onRemove: () => { classInput.value = 'all' }
-    }))
+    tags.push(
+      buildSelectFilterTag({
+        key: 'teacher',
+        prefix: '任课老师',
+        value: teacherInput.value,
+        options: teacherFilterOptions.value,
+        onRemove: () => { teacherInput.value = 'all' }
+      }),
+      buildSelectFilterTag({
+        key: 'class',
+        prefix: '班级',
+        value: classInput.value,
+        options: studentClassFilterOptions.value,
+        onRemove: () => { classInput.value = 'all' }
+      })
+    )
   }
   if (props.entity === 'classes') {
     tags.push(
@@ -666,7 +679,7 @@ const resetFilters = async () => {
   courseInput.value = 'all'
   classTypeInput.value = 'all'
   classInput.value = 'all'
-  if (isArchivableEntity.value && archiveState.value !== 'ACTIVE') {
+  if (showArchiveFilter.value && archiveState.value !== 'ACTIVE') {
     const switched = await reloadArchiveState('ACTIVE')
     if (switched) return true
   }
@@ -685,6 +698,9 @@ watch(
     archiveState.value = 'ACTIVE'
     clearSelection()
     studentDetailTab.value = 'profile'
+    if (props.entity === 'students') {
+      void props.state.loadMasterData?.('teachers', { archiveState: 'ACTIVE', force: false })
+    }
     if (props.entity === 'teachers') void props.state.loadIdentityUsers?.({ page: 1, pageSize: 100, status: 'ENABLED' })
     if (props.entity === 'classes') {
       void props.state.loadClassTypes?.()
@@ -1114,8 +1130,11 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
       <FilterField label="状态">
         <AdaptiveSelect v-model="statusInput" :options="statusOptions" />
       </FilterField>
-      <FilterField v-if="isArchivableEntity" label="归档状态">
+      <FilterField v-if="showArchiveFilter" label="归档状态">
         <AdaptiveSelect :model-value="archiveState" :options="archiveStateOptions" @update:model-value="reloadArchiveState" />
+      </FilterField>
+      <FilterField v-if="entity === 'students'" label="任课老师">
+        <AdaptiveSelect v-model="teacherInput" :options="teacherFilterOptions" />
       </FilterField>
       <FilterField v-if="entity === 'students'" label="班级">
         <AdaptiveSelect v-model="classInput" :options="studentClassFilterOptions" />

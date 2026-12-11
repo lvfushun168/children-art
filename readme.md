@@ -31,6 +31,10 @@ VITE_API_PROXY_TARGET=http://localhost:8080
 
 课件内容预览默认先请求主 API；如果主 API 网络失败、超时或返回 5xx，再尝试 `VITE_COURSEWARE_PREVIEW_RELAY_ORIGIN`。未配置该变量时会复用 `VITE_UPLOAD_RELAY_ORIGIN`。中转域名需要允许 `Authorization`、`Range` 请求头，并暴露 `Accept-Ranges`、`Content-Length`、`Content-Range`、`ETag` 等响应头。
 
+## OSS 图片预览缓存
+
+OSS 图片预览会使用 800px WebP，并在浏览器 Cache Storage 中按账号、校区和文件 ID 缓存。为了启用跨页面的持久化缓存，OSS Bucket 的 CORS 需要允许当前前端 Tunnel 域名发起 `GET`、`HEAD`、`PUT`，允许请求头 `Content-Type`、`x-oss-meta-sha256`，并暴露 `Content-Type`、`Content-Length`、`Cache-Control`、`ETag` 响应头。未配置 CORS 时会自动退回签名 URL，图片仍可显示，但只能使用页面内缓存。
+
 百度 OAuth 使用的前端回跳地址和后端公开地址在系统设置的【网盘配置】中维护，不通过百度相关环境变量配置。前端构建只需要通过 `VITE_API_BASE_URL` 指向当前后端 API。
 
 第五步逐学生微信图文复制与发送确认的使用规则见[家长交付现状与图文复制改造](../docs/家长交付现状与图文复制改造.md)。

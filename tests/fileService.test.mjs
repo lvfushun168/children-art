@@ -749,6 +749,7 @@ test('uploads an OSS single PUT without application credentials or relay fallbac
   assert.equal(direct.options.credentials, 'omit')
   assert.equal(direct.options.headers.Authorization, undefined)
   assert.equal(direct.options.headers['Idempotency-Key'], undefined)
+  assert.equal(direct.options.headers['x-oss-meta-sha256'], 'a'.repeat(64))
   assert.equal(calls.some(({ url }) => url.includes('/parts/')), false)
 })
 
@@ -810,6 +811,7 @@ test('reports smooth OSS single PUT progress through XHR without application cre
   assert.equal(requests[0].method, 'PUT')
   assert.equal(requests[0].withCredentials, false)
   assert.equal(requests[0].headers.Authorization, undefined)
+  assert.equal(requests[0].headers['x-oss-meta-sha256'], 'c'.repeat(64))
 })
 
 test('uploads OSS Multipart parts, collects ETags and submits the exact part list', async () => {

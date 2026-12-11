@@ -1,5 +1,9 @@
 import { loadProtectedBlobUrl } from './fileService.js'
 import { recordApiCacheHit } from './apiClient.js'
+import {
+  clearBrowserMediaCache,
+  invalidateBrowserMediaCache
+} from './browserMediaCache.js'
 import { clearLocalOriginalCache, localOriginalUrl } from './localOriginalCache.js'
 import { clearStorageProviderCache } from './storageProviderCache.js'
 import { clearMediaRequestQueue, enqueueMediaRequest } from './mediaRequestQueue.js'
@@ -59,6 +63,7 @@ export const invalidateProtectedMedia = (fileId, { variant = 'original' } = {}) 
   const value = protectedMediaCache.get(key)
   protectedMediaCache.delete(key)
   protectedMediaExpiry.delete(key)
+  void invalidateBrowserMediaCache(fileId, normalizeVariant(variant))
   if (!value) return
   Promise.resolve(value).then((url) => {
     if (url && String(url).startsWith('blob:')) URL.revokeObjectURL(url)
@@ -76,4 +81,5 @@ export const clearProtectedMediaCache = () => {
   clearMediaRequestQueue()
   clearLocalOriginalCache()
   clearStorageProviderCache()
+  void clearBrowserMediaCache()
 }

@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { createIdempotencyKey, request } from './apiClient.js'
+import { readBrowserMediaCache, writeBrowserMediaCache } from './browserMediaCache.js'
 import { rememberLocalOriginal } from './localOriginalCache.js'
 import { mapFile } from './mappers.js'
 import { storageProviderFor } from './storageProviderCache.js'
@@ -518,13 +519,17 @@ const ossResponseError = (response) => {
   return error
 }
 
-const uploadOssWithProgress = (url, body, contentType, onProgress) => {
+const uploadOssWithProgress = (url, body, contentType, onProgress, extraHeaders = {}) => {
+  const headers = {
+    'Content-Type': contentType || 'application/octet-stream',
+    ...extraHeaders
+  }
   if (typeof XMLHttpRequest !== 'function') {
     return fetch(url, {
       method: 'PUT',
       mode: 'cors',
       credentials: 'omit',
-      headers: { 'Content-Type': contentType || 'application/octet-stream' },
+      headers,
       body
     })
   }
@@ -543,7 +548,7 @@ const uploadOssWithProgress = (url, body, contentType, onProgress) => {
     try {
       xhr.open('PUT', url, true)
       xhr.withCredentials = false
-      xhr.setRequestHeader('Content-Type', contentType || 'application/octet-stream')
+      Object.entries(headers).forEach(([name, value]) => xhr.setRequestHeader(name, String(value)))
       if (xhr.upload) xhr.upload.onprogress = (event) => onProgress?.(event)
       xhr.onload = () => {
         if (settled) return
@@ -698,6 +703,7 @@ export const uploadFile = async (file, purpose = 'lesson-asset', options = {}) =
       && options.concurrency == null
     ),
     onProgress: options.onProgress,
+    sha256: digest,
     chunkSizeBytes: options.chunkSizeBytes,
     concurrency: options.concurrency,
     maxRetries: options.maxRetries,
@@ -741,6 +747,7 @@ export const uploadCoursewareFile = async (file, options = {}) => {
       && options.concurrency == null
     ),
     onProgress: options.onProgress,
+    sha256: digest,
     chunkSizeBytes: options.chunkSizeBytes,
     concurrency: options.concurrency,
     maxRetries: options.maxRetries,
@@ -787,7 +794,7 @@ export const putUploadSessionContent = async (
             if (!(body instanceof Blob)) return
             const loaded = Math.min(Number(progress?.loaded) || 0, body.size)
             notifyUploadProgress(options.onProgress, loaded, body.size)
-          })
+          }, options.sha256 ? { 'x-oss-meta-sha256': options.sha256 } : {})
           if (!response.ok) {
             const error = new Error(`OSS 文件上传失败（${response.status}）`)
             error.status = response.status
@@ -866,16 +873,50 @@ export const putUploadSessionContent = async (
   return uploadRequest(session?.fileUploadSessionId || session?.sessionId, body, contentType)
 }
 
+const createObjectUrl = (blob) => {
+  if (!blob || typeof globalThis.URL?.createObjectURL !== 'function') return ''
+  return globalThis.URL.createObjectURL(blob)
+}
+
+const readOssPreviewObjectUrl = async (fileId) => {
+  const cached = await readBrowserMediaCache(fileId, 'preview')
+  return createObjectUrl(cached)
+}
+
+const fetchOssPreviewObjectUrl = async (fileId, accessUrl) => {
+  try {
+    const response = await fetch(accessUrl, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit'
+    })
+    if (!response.ok || response.type === 'opaque') return ''
+    await writeBrowserMediaCache(fileId, 'preview', response)
+    return createObjectUrl(await response.blob())
+  } catch {
+    // OSS 未配置 CORS 时退回签名 URL，保证图片仍能通过 img 标签加载。
+    return ''
+  }
+}
+
 export const loadProtectedBlobUrl = async (fileId, { variant = 'original', storageProvider } = {}) => {
   if (!fileId) return ''
   const provider = String(storageProvider || storageProviderFor(fileId)).toLowerCase()
   if (provider === 'oss') {
+    if (variant === 'preview') {
+      const cachedUrl = await readOssPreviewObjectUrl(fileId)
+      if (cachedUrl) return cachedUrl
+    }
     const access = await api.files.accessUrl(fileId, variant === 'preview' ? 'preview' : 'download')
     if (!access?.url) throw new Error('文件读取地址为空')
+    if (variant === 'preview') {
+      const objectUrl = await fetchOssPreviewObjectUrl(fileId, access.url)
+      if (objectUrl) return objectUrl
+    }
     return access.url
   }
   const blob = variant === 'preview' ? await api.files.preview(fileId) : await api.files.content(fileId)
-  return URL.createObjectURL(blob)
+  return createObjectUrl(blob)
 }
 
 export const downloadProtectedFile = async (fileId, filename = 'download', options = {}) => {

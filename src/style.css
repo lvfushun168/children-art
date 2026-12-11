@@ -3674,6 +3674,7 @@ h2 {
 
 .busy-copy {
   display: grid;
+  width: min(360px, 100%);
   min-width: 0;
   gap: 4px;
 }
@@ -3691,7 +3692,9 @@ h2 {
 
 .busy-upload-progress {
   display: grid;
-  width: min(360px, calc(100vw - 120px));
+  width: 100%;
+  max-width: 360px;
+  min-width: 0;
   gap: 6px;
   margin-top: 2px;
 }
@@ -3701,11 +3704,14 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   color: var(--color-muted);
   font-size: 12px;
 }
 
 .busy-upload-progress-label span {
+  min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

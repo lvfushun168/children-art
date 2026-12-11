@@ -111,7 +111,10 @@ onBeforeUnmount(clearTimers)
           <strong>{{ displayLabel }}</strong>
           <div v-if="hasUploadProgress" class="busy-upload-progress">
             <div class="busy-upload-progress-label">
-              <span>{{ props.progress.fileName ? `正在上传：${props.progress.fileName}` : '上传进度' }}</span>
+              <span
+                class="busy-upload-progress-file-name"
+                :title="props.progress.fileName || undefined"
+              >{{ props.progress.fileName ? `正在上传：${props.progress.fileName}` : '上传进度' }}</span>
               <strong>{{ progressPercent }}%</strong>
             </div>
             <div

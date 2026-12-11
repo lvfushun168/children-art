@@ -27,6 +27,7 @@ const sourceKey = (source) => String(source?.fileId || source?.image || '')
 
 const loadImage = (url) => new Promise((resolve, reject) => {
   const image = new Image()
+  if (/^https?:\/\//i.test(String(url || ''))) image.crossOrigin = 'anonymous'
   image.onload = () => resolve(image)
   image.onerror = () => reject(new Error('图片无法读取'))
   image.src = url

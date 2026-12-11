@@ -134,6 +134,7 @@ const canvasSize = (ratio, sourceWidth, sourceHeight, maxDimension) => {
 
 const loadImage = (src) => new Promise((resolve, reject) => {
   const image = new Image()
+  if (/^https?:\/\//i.test(String(src || ''))) image.crossOrigin = 'anonymous'
   image.onload = () => resolve(image)
   image.onerror = () => reject(new Error('原图加载失败'))
   image.src = src

@@ -1,5 +1,6 @@
 import { markdownToPlainText } from './markdown.js'
 import { MATERIAL_CATEGORIES } from './materialTypes.js'
+import { rememberStorageProvider } from './storageProviderCache.js'
 
 const safeUiId = (value) => {
   if (value === null || value === undefined || value === '') return null
@@ -323,7 +324,11 @@ export const mapAttendance = (value = {}) => ({
   isTemporary: Boolean(value.temporary || value.rosterSource === 'TEMPORARY'),
   version: Number(value.version || 0)
 })
-export const mapFile = (value = {}) => ({ ...value, id: safeUiId(value.id), sizeBytes: Number(value.sizeBytes || 0) })
+export const mapFile = (value = {}) => {
+  const mapped = { ...value, id: safeUiId(value.id), sizeBytes: Number(value.sizeBytes || 0) }
+  rememberStorageProvider(mapped.id, mapped.storageProvider || mapped.provider)
+  return mapped
+}
 export const mapCoursewareFolder = (value = {}) => ({
   ...value,
   id: safeUiId(value.id),

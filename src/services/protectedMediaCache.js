@@ -1,9 +1,12 @@
 import { loadProtectedBlobUrl } from './fileService.js'
 import { recordApiCacheHit } from './apiClient.js'
 import { clearLocalOriginalCache, localOriginalUrl } from './localOriginalCache.js'
+import { clearStorageProviderCache } from './storageProviderCache.js'
 import { clearMediaRequestQueue, enqueueMediaRequest } from './mediaRequestQueue.js'
 
 export const protectedMediaCache = new Map()
+const externalUrlCacheTtlMs = 5 * 60 * 1000
+const protectedMediaExpiry = new Map()
 
 const normalizeVariant = (variant) => variant === 'preview' ? 'preview' : 'original'
 const cacheKey = (fileId, variant) => `${String(fileId)}:${variant}`
@@ -22,12 +25,25 @@ export const protectedMediaUrl = (fileId, { variant = 'original', priority = 'lo
     }
   }
   const key = cacheKey(fileId, normalizedVariant)
+  const cachedExpiry = protectedMediaExpiry.get(key)
+  if (cachedExpiry && cachedExpiry <= Date.now()) {
+    protectedMediaCache.delete(key)
+    protectedMediaExpiry.delete(key)
+  }
   if (!protectedMediaCache.has(key)) {
     const promise = enqueueMediaRequest(
       () => loadProtectedBlobUrl(fileId, { variant: normalizedVariant }),
       priority
-    ).catch((error) => {
-      if (protectedMediaCache.get(key) === promise) protectedMediaCache.delete(key)
+    ).then((url) => {
+      if (protectedMediaCache.get(key) === promise && /^https?:\/\//i.test(String(url || ''))) {
+        protectedMediaExpiry.set(key, Date.now() + externalUrlCacheTtlMs)
+      }
+      return url
+    }).catch((error) => {
+      if (protectedMediaCache.get(key) === promise) {
+        protectedMediaCache.delete(key)
+        protectedMediaExpiry.delete(key)
+      }
       throw error
     })
     protectedMediaCache.set(key, promise)
@@ -42,19 +58,22 @@ export const invalidateProtectedMedia = (fileId, { variant = 'original' } = {}) 
   const key = cacheKey(fileId, normalizeVariant(variant))
   const value = protectedMediaCache.get(key)
   protectedMediaCache.delete(key)
+  protectedMediaExpiry.delete(key)
   if (!value) return
   Promise.resolve(value).then((url) => {
-    if (url) URL.revokeObjectURL(url)
+    if (url && String(url).startsWith('blob:')) URL.revokeObjectURL(url)
   }).catch(() => {})
 }
 
 export const clearProtectedMediaCache = () => {
   protectedMediaCache.forEach((value) => {
     Promise.resolve(value).then((url) => {
-      if (url) URL.revokeObjectURL(url)
+      if (url && String(url).startsWith('blob:')) URL.revokeObjectURL(url)
     }).catch(() => {})
   })
   protectedMediaCache.clear()
+  protectedMediaExpiry.clear()
   clearMediaRequestQueue()
   clearLocalOriginalCache()
+  clearStorageProviderCache()
 }

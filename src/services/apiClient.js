@@ -144,6 +144,20 @@ const resolveUrl = (path) => {
   return `${API_BASE_URL}/${String(path).replace(/^\//, '')}`
 }
 
+const safeRequestUrl = (url) => {
+  if (!/^https?:\/\//i.test(String(url))) return String(url)
+  try {
+    const parsed = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
+    const keys = [...parsed.searchParams.keys()].map((key) => key.toLowerCase())
+    if (keys.some((key) => key.startsWith('x-amz-') || key.includes('signature') || key.includes('security-token'))) {
+      parsed.search = '?[signed-url]'
+    }
+    return parsed.toString()
+  } catch {
+    return String(url).split('?')[0]
+  }
+}
+
 const readBinaryResponse = async (response, responseType, onDownloadProgress) => {
   if (typeof onDownloadProgress !== 'function' || !response.body?.getReader) {
     return responseType === 'blob' ? response.blob() : response.arrayBuffer()
@@ -378,11 +392,12 @@ export const request = async (path, options = {}, retry = true) => {
     onDownloadProgress
   } = options
   const url = resolveUrl(path)
+  const safeUrl = safeRequestUrl(url)
   const upperMethod = String(method).toUpperCase()
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   const requestPath = (() => {
     try {
-      const parsed = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
+      const parsed = new URL(safeUrl, typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
       return `${parsed.pathname}${parsed.search}`
     } catch { return String(path) }
   })()
@@ -417,17 +432,17 @@ export const request = async (path, options = {}, retry = true) => {
       })
       : await fetch(url, { method: upperMethod, headers: requestHeaders, body: requestBody, signal, keepalive })
   } catch (error) {
-    notifyApiRequest({ method: upperMethod, path: requestPath, url, status: 0, ok: false, cached: false, durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt })
-    throw new ApiError(error?.message || '网络连接失败', { code: 'NETWORK_ERROR', url })
+    notifyApiRequest({ method: upperMethod, path: requestPath, url: safeUrl, status: 0, ok: false, cached: false, durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt })
+    throw new ApiError(error?.message || '网络连接失败', { code: 'NETWORK_ERROR', url: safeUrl })
   }
 
-  notifyApiRequest({ method: upperMethod, path: requestPath, url, status: response.status, ok: response.ok, cached: false, durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt })
+  notifyApiRequest({ method: upperMethod, path: requestPath, url: safeUrl, status: response.status, ok: response.ok, cached: false, durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt })
 
   if (response.status === 401 && auth && retry && !String(path).includes('/auth/')) {
     await refreshAccessToken()
     return request(path, options, false)
   }
-  if (!response.ok) throw await errorFromResponse(response, url)
+  if (!response.ok) throw await errorFromResponse(response, safeUrl)
 
   const payload = await parseResponseBody(response, responseType, onDownloadProgress)
   return responseType ? payload : unwrap(payload, response)

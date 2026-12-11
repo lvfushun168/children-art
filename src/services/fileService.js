@@ -2,6 +2,7 @@ import { api } from './api.js'
 import { createIdempotencyKey, request } from './apiClient.js'
 import { rememberLocalOriginal } from './localOriginalCache.js'
 import { mapFile } from './mappers.js'
+import { storageProviderFor } from './storageProviderCache.js'
 
 const SHA256_INITIAL_HASH = [
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -30,6 +31,8 @@ const SHA256_ROUND_CONSTANTS = [
 // 默认 1 MiB，在直传和 Tunnel 回退之间保持一致的分片粒度。
 export const UPLOAD_CHUNK_SIZE_BYTES = 1024 * 1024
 export const UPLOAD_CONCURRENCY = 4
+export const OSS_PART_SIZE_BYTES = 8 * 1024 * 1024
+export const OSS_UPLOAD_CONCURRENCY = 4
 // 小文件用一次请求，避免分片落盘、合并和多次请求的额外开销。
 export const SMALL_UPLOAD_THRESHOLD_BYTES = 8 * 1024 * 1024
 const MAX_UPLOAD_RETRIES = 3
@@ -505,6 +508,163 @@ const uploadBlobByConcurrentParts = async (session, body, {
   return { sessionId, sizeBytes: totalBytes }
 }
 
+const isOssUploadSession = (session) => String(session?.provider || '').toLowerCase() === 'oss'
+  || String(session?.transferMode || '').toUpperCase().startsWith('OSS_')
+
+const ossResponseError = (response) => {
+  const error = new Error(`OSS 分片上传失败（${response.status}）`)
+  error.status = response.status
+  error.code = `HTTP_${response.status}`
+  return error
+}
+
+const uploadOssWithProgress = (url, body, contentType, onProgress) => {
+  if (typeof XMLHttpRequest !== 'function') {
+    return fetch(url, {
+      method: 'PUT',
+      mode: 'cors',
+      credentials: 'omit',
+      headers: { 'Content-Type': contentType || 'application/octet-stream' },
+      body
+    })
+  }
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    let settled = false
+    const fail = (message = 'OSS 上传网络连接失败') => {
+      if (settled) return
+      settled = true
+      const error = new Error(message)
+      error.status = 0
+      error.code = 'NETWORK_ERROR'
+      reject(error)
+    }
+    try {
+      xhr.open('PUT', url, true)
+      xhr.withCredentials = false
+      xhr.setRequestHeader('Content-Type', contentType || 'application/octet-stream')
+      if (xhr.upload) xhr.upload.onprogress = (event) => onProgress?.(event)
+      xhr.onload = () => {
+        if (settled) return
+        settled = true
+        resolve({
+          status: xhr.status,
+          ok: xhr.status >= 200 && xhr.status < 300,
+          headers: { get: (name) => xhr.getResponseHeader(name) }
+        })
+      }
+      xhr.onerror = () => fail()
+      xhr.ontimeout = () => fail('OSS 上传请求超时')
+      xhr.onabort = () => fail('OSS 上传请求已取消')
+      xhr.send(body)
+    } catch (error) {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
+  })
+}
+
+const normalizeOssPartUrls = (value) => {
+  const parts = Array.isArray(value) ? value : value?.parts
+  return Array.isArray(parts) ? parts : []
+}
+
+const uploadBlobByOssParts = async (session, body, {
+  contentType = 'application/octet-stream',
+  maxRetries = MAX_UPLOAD_RETRIES,
+  concurrency = OSS_UPLOAD_CONCURRENCY,
+  refreshPartUrls,
+  onProgress
+} = {}) => {
+  if (!(body instanceof Blob)) throw new Error('OSS 分片上传内容必须是 Blob')
+  const sessionId = session?.fileUploadSessionId || session?.sessionId || session?.id
+  if (!sessionId) throw new Error('上传会话不存在')
+  const totalBytes = body.size
+  const expectedSize = session?.expectedSize == null ? totalBytes : finiteOffset(session.expectedSize, totalBytes)
+  if (expectedSize !== totalBytes) throw new Error('上传文件大小与会话预期不一致')
+  const parts = normalizeOssPartUrls(session?.parts).sort((left, right) => Number(left.partNumber) - Number(right.partNumber))
+  const totalParts = Number(session?.totalParts || parts.length)
+  if (!parts.length || parts.length !== totalParts) throw new Error('OSS 上传分片计划不完整')
+  const expectedPartSize = (partNumber) => {
+    const part = parts.find((value) => Number(value.partNumber) === partNumber)
+    if (!part) throw new Error('OSS 分片计划缺少分片')
+    return Number(part.sizeBytes)
+  }
+  const workerCount = Math.max(1, Math.min(finiteOffset(concurrency, OSS_UPLOAD_CONCURRENCY), OSS_UPLOAD_CONCURRENCY, parts.length))
+  const retryLimit = Math.max(0, finiteOffset(maxRetries, MAX_UPLOAD_RETRIES))
+  const completed = new Map()
+  const activeProgress = new Map()
+  let nextIndex = 0
+
+  const progressBytes = () => [...completed.values()].reduce((sum, value) => sum + value.sizeBytes, 0)
+    + [...activeProgress.values()].reduce((sum, value) => sum + value, 0)
+
+  const uploadOne = async (plan) => {
+    const partNumber = Number(plan.partNumber)
+    const sizeBytes = expectedPartSize(partNumber)
+    const offset = finiteOffset(plan.offset)
+    if (sizeBytes <= 0 || offset < 0 || offset + sizeBytes > totalBytes) {
+      throw new Error('OSS 分片范围无效')
+    }
+    const chunk = body.slice(offset, offset + sizeBytes, contentType)
+    let url = plan.uploadUrl
+    let retry = 0
+    let refreshed = false
+    while (true) {
+      try {
+        activeProgress.set(partNumber, 0)
+        const response = await uploadOssWithProgress(url, chunk, contentType, (progress) => {
+          const loaded = Math.min(Number(progress?.loaded) || 0, sizeBytes)
+          activeProgress.set(partNumber, loaded)
+          notifyUploadProgress(onProgress, progressBytes(), totalBytes)
+        })
+        if (response.ok) {
+          const etag = response.headers?.get?.('etag')?.trim()
+          if (!etag) throw new Error('OSS 未返回 ETag，请检查 Bucket CORS 暴露头配置')
+          activeProgress.delete(partNumber)
+          completed.set(partNumber, { sizeBytes, etag })
+          notifyUploadProgress(onProgress, progressBytes(), totalBytes)
+          return { partNumber, etag, sizeBytes }
+        }
+        if (response.status === 403 && !refreshed && typeof refreshPartUrls === 'function') {
+          const refreshedParts = normalizeOssPartUrls(await refreshPartUrls([partNumber]))
+          const next = refreshedParts.find((value) => Number(value.partNumber) === partNumber)
+          if (next?.uploadUrl) {
+            url = next.uploadUrl
+            refreshed = true
+            continue
+          }
+        }
+        throw ossResponseError(response)
+      } catch (error) {
+        activeProgress.delete(partNumber)
+        notifyUploadProgress(onProgress, progressBytes(), totalBytes)
+        if (!isRetryableUploadError(error) || retry >= retryLimit) throw error
+        await waitBeforeRetry(retry)
+        retry += 1
+      }
+    }
+  }
+
+  const worker = async () => {
+    while (true) {
+      const index = nextIndex
+      nextIndex += 1
+      if (index >= parts.length) return
+      await uploadOne(parts[index])
+    }
+  }
+
+  notifyUploadProgress(onProgress, 0, totalBytes)
+  await Promise.all(Array.from({ length: workerCount }, () => worker()))
+  notifyUploadProgress(onProgress, totalBytes, totalBytes)
+  return { sessionId, sizeBytes: totalBytes, parts: [...completed.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([partNumber, value]) => ({ partNumber, sizeBytes: value.sizeBytes, etag: value.etag })) }
+}
+
 export const uploadBlobByChunks = async (session, body, options = {}) => {
   if (typeof options.uploadPart === 'function') {
     return uploadBlobByConcurrentParts(session, body, options)
@@ -524,7 +684,7 @@ export const uploadFile = async (file, purpose = 'lesson-asset', options = {}) =
     purpose,
     validationProfile: options.validationProfile
   })
-  await putUploadSessionContent(session, file, mediaType, 'file-content', api.files.uploadContent, {
+  const uploaded = await putUploadSessionContent(session, file, mediaType, 'file-content', api.files.uploadContent, {
     uploadChunk: api.files.uploadChunk,
     uploadPart: api.files.uploadPart,
     uploadStatus: api.files.uploadStatus,
@@ -540,14 +700,18 @@ export const uploadFile = async (file, purpose = 'lesson-asset', options = {}) =
     onProgress: options.onProgress,
     chunkSizeBytes: options.chunkSizeBytes,
     concurrency: options.concurrency,
-    maxRetries: options.maxRetries
+    maxRetries: options.maxRetries,
+    refreshPartUrls: (partNumbers) => api.files.partUrls(session.fileUploadSessionId || session.sessionId, partNumbers)
   })
   options.onUploadPhaseChange?.('checking')
   const fileId = session.fileId || session.id
-  const completed = await api.files.completeUpload(session.fileUploadSessionId || session.sessionId, {
+  const completeBody = {
     sizeBytes: file.size,
     sha256: digest
-  }, options.idempotencyKey || createIdempotencyKey(`file:${purpose}`))
+  }
+  if (uploaded?.parts?.length) completeBody.parts = uploaded.parts
+  const completed = await api.files.completeUpload(session.fileUploadSessionId || session.sessionId, completeBody,
+    options.idempotencyKey || createIdempotencyKey(`file:${purpose}`))
   const result = mapFile(completed || { ...session, id: fileId, sizeBytes: file.size, sha256: digest, originalFilename: file.name, mediaType })
   if (/^image\//i.test(mediaType) && result?.id) rememberLocalOriginal(result.id, file)
   return result
@@ -563,7 +727,7 @@ export const uploadCoursewareFile = async (file, options = {}) => {
     expectedSize: file.size,
     expectedSha256: digest
   })
-  await putUploadSessionContent(session, file, mediaType, 'courseware', api.courseware.uploadContent, {
+  const uploaded = await putUploadSessionContent(session, file, mediaType, 'courseware', api.courseware.uploadContent, {
     uploadChunk: api.courseware.uploadChunk,
     uploadPart: api.courseware.uploadPart,
     uploadStatus: api.courseware.uploadStatus,
@@ -579,12 +743,15 @@ export const uploadCoursewareFile = async (file, options = {}) => {
     onProgress: options.onProgress,
     chunkSizeBytes: options.chunkSizeBytes,
     concurrency: options.concurrency,
-    maxRetries: options.maxRetries
+    maxRetries: options.maxRetries,
+    refreshPartUrls: (partNumbers) => api.courseware.partUrls(session.fileUploadSessionId || session.sessionId, partNumbers)
   })
   options.onUploadPhaseChange?.('checking')
+  const completeBody = { sizeBytes: file.size, sha256: digest }
+  if (uploaded?.parts?.length) completeBody.parts = uploaded.parts
   const completed = await api.courseware.completeUpload(
     session.fileUploadSessionId || session.sessionId,
-    { sizeBytes: file.size, sha256: digest },
+    completeBody,
     options.idempotencyKey || createIdempotencyKey('courseware-complete')
   )
   return mapFile(completed || {
@@ -605,6 +772,51 @@ export const putUploadSessionContent = async (
   uploadRequest = api.files.uploadContent,
   options = {}
 ) => {
+  if (isOssUploadSession(session)) {
+    const sessionId = session?.fileUploadSessionId || session?.sessionId || session?.id
+    if (!sessionId) throw new Error('上传会话不存在')
+    if (String(session.transferMode).toUpperCase() === 'OSS_SINGLE_PUT') {
+      if (!session.uploadUrl || !/^https?:\/\//i.test(session.uploadUrl)) {
+        throw new Error('OSS 单 PUT 签名地址缺失')
+      }
+      if (body instanceof Blob) notifyUploadProgress(options.onProgress, 0, body.size)
+      let attempt = 0
+      while (true) {
+        try {
+          const response = await uploadOssWithProgress(session.uploadUrl, body, contentType, (progress) => {
+            if (!(body instanceof Blob)) return
+            const loaded = Math.min(Number(progress?.loaded) || 0, body.size)
+            notifyUploadProgress(options.onProgress, loaded, body.size)
+          })
+          if (!response.ok) {
+            const error = new Error(`OSS 文件上传失败（${response.status}）`)
+            error.status = response.status
+            throw error
+          }
+          break
+        } catch (error) {
+          if (!isRetryableUploadError(error) || attempt >= Math.max(0, finiteOffset(options.maxRetries, MAX_UPLOAD_RETRIES))) {
+            throw error
+          }
+          await waitBeforeRetry(attempt)
+          attempt += 1
+        }
+      }
+      if (body instanceof Blob) notifyUploadProgress(options.onProgress, body.size, body.size)
+      return { sessionId, sizeBytes: body?.size ?? 0, parts: [] }
+    }
+    if (String(session.transferMode).toUpperCase() === 'OSS_MULTIPART') {
+      return uploadBlobByOssParts(session, body, {
+        contentType,
+        concurrency: options.concurrency,
+        maxRetries: options.maxRetries,
+        refreshPartUrls: options.refreshPartUrls,
+        onProgress: options.onProgress
+      })
+    }
+    throw new Error('OSS 上传模式不受支持')
+  }
+
   const uploadUrl = session?.uploadUrl || ''
   if (uploadUrl && /^https?:\/\//i.test(uploadUrl)) {
     const response = await fetch(uploadUrl, {
@@ -654,14 +866,38 @@ export const putUploadSessionContent = async (
   return uploadRequest(session?.fileUploadSessionId || session?.sessionId, body, contentType)
 }
 
-export const loadProtectedBlobUrl = async (fileId, { variant = 'original' } = {}) => {
+export const loadProtectedBlobUrl = async (fileId, { variant = 'original', storageProvider } = {}) => {
   if (!fileId) return ''
+  const provider = String(storageProvider || storageProviderFor(fileId)).toLowerCase()
+  if (provider === 'oss') {
+    const access = await api.files.accessUrl(fileId, variant === 'preview' ? 'preview' : 'download')
+    if (!access?.url) throw new Error('文件读取地址为空')
+    return access.url
+  }
   const blob = variant === 'preview' ? await api.files.preview(fileId) : await api.files.content(fileId)
   return URL.createObjectURL(blob)
 }
 
-export const downloadProtectedFile = async (fileId, filename = 'download') => {
+export const downloadProtectedFile = async (fileId, filename = 'download', options = {}) => {
   if (!fileId) throw new Error('文件不存在')
+  const provider = String(options.storageProvider || storageProviderFor(fileId)).toLowerCase()
+  if (provider === 'oss') {
+    const access = await api.files.accessUrl(fileId, 'download')
+    if (!access?.url) throw new Error('文件下载地址为空')
+    if (typeof document === 'undefined') throw new Error('当前环境不支持文件下载')
+    const anchor = document.createElement('a')
+    anchor.href = access.url
+    anchor.download = filename || 'download'
+    anchor.rel = 'noopener'
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
+    try {
+      anchor.click()
+    } finally {
+      anchor.remove()
+    }
+    return
+  }
   const blob = await api.files.content(fileId)
   const urlApi = globalThis.URL
   if (typeof document === 'undefined' || typeof urlApi?.createObjectURL !== 'function') {

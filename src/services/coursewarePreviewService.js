@@ -15,6 +15,7 @@ const normalizeOrigin = (value) => {
 
 const normalizePreviewPath = (itemId, previewUrl) => {
   const value = String(previewUrl || '').trim()
+  if (/^https?:\/\//i.test(value)) return value
   if (value) return value.startsWith('/') ? value : `/${value}`
   return `/courseware/items/${encodeURIComponent(String(itemId))}/preview-content`
 }
@@ -31,6 +32,17 @@ const safePreviewPath = (path) => String(path || '').replace(
   /(office-preview-content\/)[^/?]+/i,
   '$1<signed-token>'
 )
+
+const safePreviewLogPath = (path) => {
+  const value = safePreviewPath(path)
+  if (!/^https?:\/\//i.test(value)) return value
+  try {
+    const url = new URL(value)
+    return `${url.origin}${url.pathname}`
+  } catch {
+    return value.split('?')[0]
+  }
+}
 
 const previewErrorDetails = (error) => ({
   name: String(error?.name || ''),
@@ -59,7 +71,7 @@ const isRetryablePreviewError = (error) => {
 
 const requestWithTimeout = async (path, options, timeoutMs, trace) => {
   const startedAt = previewNow()
-  const safePath = safePreviewPath(path)
+  const safePath = safePreviewLogPath(path)
   recordPreviewLog('content-request-start', {
     ...trace,
     path: safePath,
@@ -141,7 +153,7 @@ export const fetchCoursewarePreviewContent = async (itemId, options = {}) => {
   const path = normalizePreviewPath(itemId, options.previewUrl)
   const relayOrigin = normalizeOrigin(options.relayOrigin ?? PREVIEW_RELAY_ORIGIN)
   const routes = [path]
-  if (relayOrigin) routes.push(`${relayOrigin}${relayPath(path)}`)
+  if (relayOrigin && !/^https?:\/\//i.test(path)) routes.push(`${relayOrigin}${relayPath(path)}`)
 
   const timeoutMs = Number.isFinite(Number(options.timeoutMs))
     ? Math.max(0, Number(options.timeoutMs))
@@ -154,7 +166,7 @@ export const fetchCoursewarePreviewContent = async (itemId, options = {}) => {
     timeoutMs
   })
   const requestOptions = {
-    auth: !path.includes('/courseware/office-preview-content/'),
+    auth: !path.includes('/courseware/office-preview-content/') && !/^https?:\/\//i.test(path),
     responseType: 'blob',
     headers: { ...(options.headers || {}) },
     signal: options.signal

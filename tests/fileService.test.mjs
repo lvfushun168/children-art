@@ -51,6 +51,22 @@ const withTemporaryFetch = async (fetchValue, callback) => {
   }
 }
 
+const withTemporaryXmlHttpRequest = async (xmlHttpRequest, callback) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'XMLHttpRequest')
+  Object.defineProperty(globalThis, 'XMLHttpRequest', {
+    configurable: true,
+    writable: true,
+    value: xmlHttpRequest
+  })
+
+  try {
+    return await callback()
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'XMLHttpRequest', descriptor)
+    else delete globalThis.XMLHttpRequest
+  }
+}
+
 test('uses the pure JavaScript SHA-256 fallback when Web Crypto is unavailable', async () => {
   await withTemporaryCrypto({}, async () => {
     assert.equal(
@@ -704,4 +720,135 @@ test('does not hide direct-upload business errors behind the Tunnel fallback', a
 
   assert.equal(calls.filter(({ url }) => url.includes('/parts/') && !url.startsWith(directOrigin)).length, 0)
   assert.equal(calls.filter(({ url }) => url === `${relayOrigin}/actuator/health/liveness`).length, 0)
+})
+
+test('uploads an OSS single PUT without application credentials or relay fallback', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: 'oss.jpg' })
+  const calls = []
+  const uploadUrl = 'https://oss-cn-chengdu.aliyuncs.com/mengdi/oss.jpg?x-amz-signature=test'
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '71', fileId: '81', expectedSize: file.size, mediaType: file.type,
+        originalFilename: file.name, provider: 'oss', transferMode: 'OSS_SINGLE_PUT',
+        uploadUrl, expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN'
+      }, meta: {} })
+    }
+    if (path === uploadUrl) return { ok: true, status: 200, headers: { get: () => null } }
+    return jsonResponse({ data: { id: '81', storageProvider: 'oss', sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    const result = await uploadFile(file, 'artwork', { sha256: 'a'.repeat(64) })
+    assert.equal(result.id, 81)
+  })
+
+  const direct = calls.find(({ url }) => url === uploadUrl)
+  assert.equal(direct.options.credentials, 'omit')
+  assert.equal(direct.options.headers.Authorization, undefined)
+  assert.equal(direct.options.headers['Idempotency-Key'], undefined)
+  assert.equal(calls.some(({ url }) => url.includes('/parts/')), false)
+})
+
+test('reports smooth OSS single PUT progress through XHR without application credentials', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: 'oss-progress.jpg' })
+  const progress = []
+  const requests = []
+  class FakeXMLHttpRequest {
+    constructor() {
+      this.upload = {}
+      this.headers = {}
+      this.withCredentials = true
+      this.status = 200
+    }
+
+    open(method, url) {
+      this.method = method
+      this.url = url
+      requests.push(this)
+    }
+
+    setRequestHeader(name, value) {
+      this.headers[name] = value
+    }
+
+    getResponseHeader() {
+      return null
+    }
+
+    send(body) {
+      this.body = body
+      this.upload.onprogress?.({ loaded: 1, total: 4, lengthComputable: true })
+      this.upload.onprogress?.({ loaded: 3, total: 4, lengthComputable: true })
+      this.upload.onprogress?.({ loaded: 4, total: 4, lengthComputable: true })
+      this.onload()
+    }
+  }
+
+  await withTemporaryFetch(async (url, options) => {
+    const path = String(url)
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '73', fileId: '83', expectedSize: file.size, mediaType: file.type,
+        originalFilename: file.name, provider: 'oss', transferMode: 'OSS_SINGLE_PUT',
+        uploadUrl: 'https://oss.example/oss-progress', expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN'
+      }, meta: {} })
+    }
+    return jsonResponse({ data: { id: '83', storageProvider: 'oss', sizeBytes: file.size }, meta: {} })
+  }, async () => withTemporaryXmlHttpRequest(FakeXMLHttpRequest, async () => {
+    await uploadFile(file, 'artwork', {
+      sha256: 'c'.repeat(64),
+      onProgress: (event) => progress.push(event)
+    })
+  }))
+
+  assert.deepEqual(progress.map((event) => event.receivedBytes), [0, 1, 3, 4, 4])
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].method, 'PUT')
+  assert.equal(requests[0].withCredentials, false)
+  assert.equal(requests[0].headers.Authorization, undefined)
+})
+
+test('uploads OSS Multipart parts, collects ETags and submits the exact part list', async () => {
+  const file = new Blob([new Uint8Array([1, 2, 3, 4, 5])], { type: 'video/mp4' })
+  Object.defineProperty(file, 'name', { value: 'oss.mp4' })
+  const calls = []
+
+  await withTemporaryFetch(async (url, options) => {
+    calls.push({ url: String(url), options })
+    const path = String(url)
+    if (path.endsWith('/files/upload-sessions')) {
+      return jsonResponse({ data: {
+        sessionId: '72', fileId: '82', expectedSize: file.size, mediaType: file.type,
+        originalFilename: file.name, provider: 'oss', transferMode: 'OSS_MULTIPART',
+        partSizeBytes: 2, totalParts: 3,
+        parts: [1, 2, 3].map((partNumber) => ({
+          partNumber, offset: (partNumber - 1) * 2, sizeBytes: partNumber === 3 ? 1 : 2,
+          uploadUrl: `https://oss.example/part-${partNumber}`,
+          expiresAt: '2026-08-31T00:00:00Z'
+        })), expiresAt: '2026-08-31T00:00:00Z', status: 'OPEN'
+      }, meta: {} })
+    }
+    if (path.startsWith('https://oss.example/')) {
+      const partNumber = Number(path.match(/part-(\d+)/)[1])
+      return { ok: true, status: 200, headers: { get: (name) => name.toLowerCase() === 'etag' ? `"etag-${partNumber}"` : null } }
+    }
+    return jsonResponse({ data: { id: '82', storageProvider: 'oss', sizeBytes: file.size }, meta: {} })
+  }, async () => {
+    await uploadFile(file, 'artwork', { sha256: 'b'.repeat(64), concurrency: 4 })
+  })
+
+  const directCalls = calls.filter(({ url }) => url.startsWith('https://oss.example/'))
+  assert.equal(directCalls.length, 3)
+  assert.ok(directCalls.every(({ options }) => options.credentials === 'omit' && !options.headers.Authorization))
+  const complete = calls.at(-1)
+  assert.equal(complete.options.method, 'POST')
+  assert.deepEqual(JSON.parse(complete.options.body).parts, [
+    { partNumber: 1, etag: '"etag-1"', sizeBytes: 2 },
+    { partNumber: 2, etag: '"etag-2"', sizeBytes: 2 },
+    { partNumber: 3, etag: '"etag-3"', sizeBytes: 1 }
+  ])
 })

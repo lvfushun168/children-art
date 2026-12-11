@@ -124,10 +124,15 @@ export const api = {
     uploadContent: (sessionId, body, contentType, onUploadProgress) => request(`/files/upload-sessions/${id(sessionId)}/content`, {
       method: 'PUT', body, rawBody: true, onUploadProgress, headers: { 'Content-Type': contentType || 'application/octet-stream' }
     }),
+    partUrls: (sessionId, partNumbers) => request(`/files/upload-sessions/${id(sessionId)}/part-urls`, {
+      method: 'POST', body: partNumbers == null ? {} : { partNumbers }
+    }),
+    cancelUpload: (sessionId) => request(`/files/upload-sessions/${id(sessionId)}`, { method: 'DELETE' }),
     completeUpload: (sessionId, body, key) => request(`/files/upload-sessions/${id(sessionId)}/complete`, {
       method: 'POST', body, idempotencyKey: key
     }),
     file: (fileId) => request(`/files/${id(fileId)}`),
+    accessUrl: (fileId, mode = 'preview') => request(`/files/${id(fileId)}/access-url${queryString({ mode })}`),
     content: (fileId) => request(`/files/${id(fileId)}/content`, { responseType: 'blob' }),
     preview: (fileId) => request(`/files/${id(fileId)}/preview`, { responseType: 'blob' }),
     addReference: (fileId, body) => request(`/files/${id(fileId)}/references`, { method: 'POST', body })
@@ -166,6 +171,10 @@ export const api = {
     uploadContent: (sessionId, body, contentType, onUploadProgress) => request(`/courseware/upload-sessions/${id(sessionId)}/content`, {
       method: 'PUT', body, rawBody: true, onUploadProgress, headers: { 'Content-Type': contentType || 'application/octet-stream' }
     }),
+    partUrls: (sessionId, partNumbers) => request(`/courseware/upload-sessions/${id(sessionId)}/part-urls`, {
+      method: 'POST', body: partNumbers == null ? {} : { partNumbers }
+    }),
+    cancelUpload: (sessionId) => request(`/courseware/upload-sessions/${id(sessionId)}`, { method: 'DELETE' }),
     completeUpload: (sessionId, body, key) => request(`/courseware/upload-sessions/${id(sessionId)}/complete`, {
       method: 'POST', body, idempotencyKey: key
     }),

@@ -12,12 +12,43 @@ import {
   isLessonClosed,
   isLessonNoAttendanceClosed,
   lessonArchiveGuard,
+  mergeAttendanceWithClassRoster,
   parentTouchHistoryFor,
   resolveTeacherEffectDefaultTitle,
   studentDeliveryReadiness,
   summarizeSupervisionStats
 } from '../src/services/lessonWorkflow.js'
 import { mapAttendance, mapClass, mapCloudArchiveBatch, mapCourse, mapCourseCategory, mapLesson, mapSharePage, mapWheat, toApiLessonStatus } from '../src/services/mappers.js'
+
+test('keeps the complete class roster when a workspace response omits a student temporarily', () => {
+  const rows = mergeAttendanceWithClassRoster({
+    lessonId: 248,
+    classStudentIds: ['1', '2', '3', '4', '5'],
+    students: [
+      { id: '1', name: '小明' },
+      { id: '5', name: '小红' }
+    ],
+    attendance: [
+      { studentId: '1', studentName: '小明', attendance: '到课' },
+      { studentId: '2', studentName: '小李', attendance: '到课' },
+      { studentId: '3', studentName: '小王', attendance: '到课' },
+      { studentId: '4', studentName: '小赵', attendance: '到课' }
+    ]
+  })
+
+  assert.equal(rows.length, 5)
+  assert.deepEqual(rows.find((row) => row.studentId === '5'), {
+    id: '5',
+    lessonId: 248,
+    studentId: '5',
+    studentName: '小红',
+    attendance: '未标记',
+    rosterSource: 'CLASS_ROSTER',
+    isTemporary: false,
+    version: 0,
+    attendanceVersion: 0
+  })
+})
 
 test('allows archive preparation only for processing lessons', () => {
   assert.deepEqual(lessonArchiveGuard('PROCESSING'), {

@@ -47,6 +47,52 @@ export const studentDeliveryReadiness = ({
   return { ready: failures.length === 0, failures }
 }
 
+/** 以班级名单为基准补齐工作台学生行，避免远端记录暂时缺失时漏显示学生。 */
+export const mergeAttendanceWithClassRoster = ({
+  attendance = [],
+  classStudentIds = [],
+  existingRows = [],
+  students = [],
+  lessonId = null
+} = {}) => {
+  const rows = Array.isArray(attendance) ? attendance.map((item) => ({ ...item })) : []
+  const rowsByStudentId = new Map(rows
+    .filter((item) => item?.studentId !== null && item?.studentId !== undefined)
+    .map((item) => [String(item.studentId), item]))
+  const existingByStudentId = new Map((Array.isArray(existingRows) ? existingRows : [])
+    .filter((item) => item?.studentId !== null && item?.studentId !== undefined)
+    .map((item) => [String(item.studentId), item]))
+  const studentById = new Map((Array.isArray(students) ? students : [])
+    .filter((item) => item?.id !== null && item?.id !== undefined)
+    .map((item) => [String(item.id), item]))
+  const expectedIds = new Set((Array.isArray(classStudentIds) ? classStudentIds : []).map(String))
+
+  // 保留当前工作台已有的正式班级学生，防止刷新响应暂时少一条时出现闪烁或丢失本地内容。
+  ;(Array.isArray(existingRows) ? existingRows : [])
+    .filter((item) => !item?.isTemporary && item?.studentId !== null && item?.studentId !== undefined)
+    .forEach((item) => expectedIds.add(String(item.studentId)))
+
+  expectedIds.forEach((studentId) => {
+    if (rowsByStudentId.has(studentId)) return
+    const existing = existingByStudentId.get(studentId) || {}
+    const student = studentById.get(studentId)
+    rows.push({
+      ...existing,
+      id: existing.id ?? studentId,
+      lessonId: existing.lessonId ?? lessonId,
+      studentId,
+      studentName: existing.studentName || student?.name || '未命名学生',
+      attendance: '未标记',
+      rosterSource: 'CLASS_ROSTER',
+      isTemporary: false,
+      version: 0,
+      attendanceVersion: 0
+    })
+  })
+
+  return rows
+}
+
 // 汇总课次归档前的前置未完成项，附带目标步骤与学生 ID，供归档页直接定位跳转。
 export const buildLessonWarningItems = ({
   lessonStatus = '',

@@ -76,6 +76,7 @@ import {
   isLessonArchiveComplete,
   isLessonClosed,
   lessonArchiveGuard,
+  mergeAttendanceWithClassRoster,
   parentTouchHistoryFor,
   resolveTeacherEffectDefaultTitle,
   studentDeliveryReadiness
@@ -383,7 +384,7 @@ export function useDeliveryWorkflow() {
     const index = processingStack.findIndex((entry) => entry.token === token)
     if (index >= 0) processingStack.splice(index, 1)
     processingAction.value = processingStack.length ? processingStack[processingStack.length - 1].label : ''
-    if (!processingStack.length && uploadActivityCount === 0 && uploadProgress.phase === 'checking') {
+    if (!processingStack.length && uploadActivityCount.value === 0 && uploadProgress.phase === 'checking') {
       uploadProgress.active = false
       uploadProgress.phase = 'idle'
       uploadProgress.fileName = ''
@@ -400,9 +401,9 @@ export function useDeliveryWorkflow() {
     percent: 0,
     phase: 'idle'
   })
-  let uploadActivityCount = 0
+  const uploadActivityCount = ref(0)
   const startUploadProgress = (fileName = '') => {
-    uploadActivityCount += 1
+    uploadActivityCount.value += 1
     uploadProgress.active = true
     uploadProgress.fileName = String(fileName || '')
     uploadProgress.receivedBytes = 0
@@ -424,8 +425,8 @@ export function useDeliveryWorkflow() {
     uploadProgress.phase = phase === 'checking' ? 'checking' : 'uploading'
   }
   const finishUploadProgress = () => {
-    uploadActivityCount = Math.max(0, uploadActivityCount - 1)
-    uploadProgress.active = uploadActivityCount > 0
+    uploadActivityCount.value = Math.max(0, uploadActivityCount.value - 1)
+    uploadProgress.active = uploadActivityCount.value > 0
     if (!uploadProgress.active && uploadProgress.percent >= 100) uploadProgress.phase = 'checking'
   }
   const uploadWithProgress = async (uploadRequest, file, ...args) => {
@@ -459,6 +460,7 @@ export function useDeliveryWorkflow() {
   const jobWatchers = new Map()
   const toast = ref('')
   const toasts = ref([])
+  const studentRecordUploadStates = reactive({})
   const studentDraftStates = reactive({})
   const studentDraftRows = new Map()
   const studentDraftSaveTimers = new Map()
@@ -858,6 +860,30 @@ export function useDeliveryWorkflow() {
       id: null, classId: null, className: '', courseCategoryId: null, courseCategoryName: '', courseId: null, courseTitle: '', topic: '', teacherId: null, teacher: '', date: '', dateValue: '', time: '', lessonType: '其他', status: '待处理', version: 0, wheatStatus: '待确认'
     }
   })
+  const studentRecordUploadKey = (row, lessonId = activeTask.value?.id) => `${String(lessonId || row?.lessonId || '')}:${String(row?.studentId || '')}`
+  const studentRecordUploadStateFor = (row) => studentRecordUploadStates[studentRecordUploadKey(row)] || null
+  const studentRecordUploadStatusFor = (row) => {
+    const state = studentRecordUploadStateFor(row)
+    if (!state) return ''
+    if (state.phase === 'uploading') return `上传中 ${state.processed}/${state.total}`
+    if (state.phase === 'binding') return '保存中'
+    if (state.phase === 'failed') return `上传失败 ${state.failed} 个`
+    return ''
+  }
+  const studentRecordUploadSummary = computed(() => {
+    const prefix = `${String(activeTask.value?.id || '')}:`
+    const states = Object.entries(studentRecordUploadStates)
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, state]) => state)
+    const active = states.filter((state) => ['uploading', 'binding'].includes(state.phase))
+    if (active.length) {
+      const total = active.reduce((sum, state) => sum + Number(state.total || 0), 0)
+      const processed = active.reduce((sum, state) => sum + Number(state.processed || 0), 0)
+      return { active: true, label: `学生记录上传中 · ${processed}/${total}` }
+    }
+    const failed = states.reduce((sum, state) => sum + Number(state.phase === 'failed' ? state.failed || 0 : 0), 0)
+    return failed ? { active: false, label: `有 ${failed} 个学生记录上传失败` } : { active: false, label: '' }
+  })
   const activeClass = computed(() => classes.find((item) => sameId(item.id, activeTask.value?.classId)) || { id: activeTask.value?.classId || null, name: activeTask.value?.className || '未选择班级', studentIds: [], time: '' })
   const activeCourse = computed(() => courses.find((item) => sameId(item.id, activeTask.value?.courseId)) || {
     id: activeTask.value?.courseId || null,
@@ -952,6 +978,8 @@ export function useDeliveryWorkflow() {
       : templates.comment.find(templateIsEnabled) || { name: '默认课评', tone: '', length: '' }
   })
   const isProcessing = computed(() => Boolean(processingAction.value))
+  const hasActiveFileUploads = computed(() => uploadActivityCount.value > 0)
+  const stepNavigationLocked = computed(() => Boolean(isProcessing.value || hasActiveFileUploads.value))
   const selectedExternalLinks = computed(() => externalLinks.filter((link) => (homework.value.externalLinkIds || []).some((id) => sameId(id, link.id))))
   const permissionSummary = computed(() => ({
     role: currentUser.value?.role || '未登录',
@@ -3337,6 +3365,10 @@ export function useDeliveryWorkflow() {
       : currentStep.value
     const previous = currentStep.value
     if (next === previous) return true
+    if (stepNavigationLocked.value) {
+      notify(hasActiveFileUploads.value ? '文件仍在上传，请等待完成后再切换步骤' : '当前操作尚未完成，请等待完成后再切换步骤')
+      return false
+    }
     if (previous === 1 && next !== 1) {
       const saved = await flushAttendance(activeTaskId.value, { notifyOnError: true })
       if (!saved) return false
@@ -4288,7 +4320,7 @@ export function useDeliveryWorkflow() {
     const assetsModule = value?.assets || value?.m3?.asset || value?.m3?.assets || {}
     const feedbackModule = value?.feedback || value?.m3?.feedback || {}
     const parentModule = value?.parentDelivery || value?.m3?.parentDelivery || {}
-    const attendance = (value?.attendance || []).map(mapAttendance)
+    let attendance = (value?.attendance || []).map(mapAttendance)
     const assets = (assetsModule.classroomMaterials || assetsModule.assets || [])
       .map(mapAsset)
       .filter((asset) => String(asset.assetType || '').toUpperCase() !== 'COURSEWARE')
@@ -4317,6 +4349,14 @@ export function useDeliveryWorkflow() {
     const teacherEffectValue = value?.teacherEffect?.teacherEffect || value?.m3?.teacherEffect?.teacherEffect
     const teacherEffect = teacherEffectValue || createTeacherEffectPlaceholder(lesson)
     const workspace = ensureLessonWorkspace(lesson)
+    const lessonClass = classes.find((item) => sameId(item.id, lesson.classId))
+    attendance = mergeAttendanceWithClassRoster({
+      attendance,
+      classStudentIds: lessonClass?.studentIds || [],
+      existingRows: workspace.studentDeliveries,
+      students,
+      lessonId: lesson.id
+    })
     const attendanceDraft = workspace.attendanceDraft || (workspace.attendanceDraft = createAttendanceDraftState())
     const shareDraftState = workspace.shareDraft || (workspace.shareDraft = createShareDraftState())
     const preserveLocalShareDraft = shareDraftHasUnsavedChanges(shareDraftState)
@@ -6058,6 +6098,7 @@ export function useDeliveryWorkflow() {
     cloudProviderCatalogPromise = null
     studentDraftRows.clear()
     Object.keys(studentDraftStates).forEach((key) => delete studentDraftStates[key])
+    Object.keys(studentRecordUploadStates).forEach((key) => delete studentRecordUploadStates[key])
     shareDraftSaveTimers.forEach((timer) => clearTimeout(timer))
     shareDraftSaveTimers.clear()
     shareDraftSaveChains.clear()
@@ -6117,6 +6158,10 @@ export function useDeliveryWorkflow() {
   const remoteSwitchCampus = async (campusId) => {
     if (!isLoggedIn.value || !campusId || sameId(activeCampusId.value, campusId)) return true
     if (campusSwitching.value) return false
+    if (hasActiveFileUploads.value) {
+      notify('文件仍在上传，请等待完成后再切换校区')
+      return false
+    }
     campusSwitching.value = true
     try {
       if (!(await flushShareDraft())) {
@@ -6174,6 +6219,10 @@ export function useDeliveryWorkflow() {
   }
 
   const remoteLogout = async () => {
+    if (hasActiveFileUploads.value) {
+      notify('文件仍在上传，请等待完成后再退出登录')
+      return false
+    }
     let shareDraftSaved = true
     try {
       shareDraftSaved = await flushShareDraft()
@@ -6284,6 +6333,7 @@ export function useDeliveryWorkflow() {
     studentDraftSaveChains.clear()
     studentDraftRows.clear()
     Object.keys(studentDraftStates).forEach((key) => delete studentDraftStates[key])
+    Object.keys(studentRecordUploadStates).forEach((key) => delete studentRecordUploadStates[key])
     if (archiveRunCloseTimer) {
       clearTimeout(archiveRunCloseTimer)
       archiveRunCloseTimer = null
@@ -6324,6 +6374,10 @@ export function useDeliveryWorkflow() {
     const selectionSequence = selectionSequenceOverride ?? ++lessonSelectionSequence
     const previousTaskId = activeTaskId.value
     if (previousTaskId && !sameId(previousTaskId, task.id)) {
+      if (hasActiveFileUploads.value) {
+        notify('文件仍在上传，请等待完成后再切换课次')
+        return null
+      }
       if (!(await flushAttendance(previousTaskId, { notifyOnError: true }))) {
         notify('出勤保存失败，请重试后再切换')
         return null
@@ -6893,7 +6947,35 @@ export function useDeliveryWorkflow() {
   const studentRecordSortOrderFor = (row) => studentRecordsFor(row).reduce((max, record) =>
     Math.max(max, Number(record?.sortOrder ?? -1)), -1) + 1
 
-  const studentRecordUploadItems = async (files, row) => {
+  const beginStudentRecordUpload = (row, total) => {
+    const key = studentRecordUploadKey(row)
+    const state = {
+      phase: 'uploading',
+      total: Math.max(0, Number(total) || 0),
+      processed: 0,
+      failed: 0,
+      failedNames: [],
+      failedFiles: []
+    }
+    studentRecordUploadStates[key] = state
+    return state
+  }
+
+  const finishStudentRecordUpload = (state, result, fallbackFiles = []) => {
+    const failed = Array.isArray(result?.failed)
+      ? result.failed
+      : result
+        ? []
+        : fallbackFiles.map((file) => ({ file, name: file?.name || '未命名文件' }))
+    Object.assign(state, {
+      phase: failed.length ? 'failed' : 'saved',
+      failed: failed.length,
+      failedNames: failed.map((item) => item.name || '未命名文件'),
+      failedFiles: failed.map((item) => item.file).filter(Boolean)
+    })
+  }
+
+  const studentRecordUploadItems = async (files, row, { onFileSettled } = {}) => {
     const safeFiles = (files || []).filter(Boolean)
     if (!safeFiles.length || !row?.studentId || !activeTask.value?.id) return { items: [], failed: [] }
     const items = []
@@ -6913,36 +6995,55 @@ export function useDeliveryWorkflow() {
             sortOrder: baseSortOrder + items.length
           }
         })
+        onFileSettled?.({ file, ok: true })
       } catch (error) {
         failed.push({ file, name: file.name || '未命名文件', message: error?.message || '上传失败' })
+        onFileSettled?.({ file, ok: false })
       }
     }
     return { items, failed }
   }
 
   const remoteUploadStudentRecordFiles = async (files, row) => {
-    const result = await runRemote('正在上传学生记录...', async () => {
-      const prepared = await studentRecordUploadItems(files, row)
-      const boundItems = []
-      const failed = [...prepared.failed]
-      if (prepared.items.length) {
-        try {
-          await api.assets.createBatch(activeTask.value.id, prepared.items.map((item) => item.payload))
-          boundItems.push(...prepared.items)
-        } catch (batchError) {
-          for (const item of prepared.items) {
-            try {
-              await api.assets.create(activeTask.value.id, item.payload)
-              boundItems.push(item)
-            } catch (error) {
-              failed.push({ file: item.file, name: item.file.name || '未命名文件', message: error?.message || batchError?.message || '绑定学生记录失败' })
+    const safeFiles = (files || []).filter(Boolean)
+    if (!safeFiles.length || !row?.studentId || !activeTask.value?.id) return { items: [], failed: [] }
+    const uploadState = beginStudentRecordUpload(row, safeFiles.length)
+    let result = null
+    try {
+      result = await runRemote('正在上传学生记录...', async () => {
+        const prepared = await studentRecordUploadItems(files, row, {
+          onFileSettled: ({ file, ok }) => {
+            uploadState.processed += 1
+            if (!ok) {
+              uploadState.failed += 1
+              uploadState.failedNames.push(file?.name || '未命名文件')
+            }
+          }
+        })
+        const boundItems = []
+        const failed = [...prepared.failed]
+        uploadState.phase = 'binding'
+        if (prepared.items.length) {
+          try {
+            await api.assets.createBatch(activeTask.value.id, prepared.items.map((item) => item.payload))
+            boundItems.push(...prepared.items)
+          } catch (batchError) {
+            for (const item of prepared.items) {
+              try {
+                await api.assets.create(activeTask.value.id, item.payload)
+                boundItems.push(item)
+              } catch (error) {
+                failed.push({ file: item.file, name: item.file.name || '未命名文件', message: error?.message || batchError?.message || '绑定学生记录失败' })
+              }
             }
           }
         }
-      }
-      await refreshRemoteLesson(activeTask.value.id)
-      return { uploaded: boundItems.length, failed }
-    }, '')
+        await refreshRemoteLesson(activeTask.value.id)
+        return { uploaded: boundItems.length, failed }
+      }, '')
+    } finally {
+      finishStudentRecordUpload(uploadState, result, safeFiles)
+    }
     if (result?.failed?.length) notify(`${result.failed.length} 个学生记录上传失败：${result.failed.map((item) => item.name).join('、')}`)
     return result
   }
@@ -6951,6 +7052,14 @@ export function useDeliveryWorkflow() {
     const files = filesFromInput(input)
     if (input?.target) input.target.value = ''
     if (!files.length || !row?.studentId || !activeTask.value?.id) return false
+    const result = await remoteUploadStudentRecordFiles(files, row)
+    return Boolean(result?.uploaded)
+  }
+
+  const remoteRetryStudentRecordUpload = async (row) => {
+    const state = studentRecordUploadStateFor(row)
+    const files = Array.isArray(state?.failedFiles) ? state.failedFiles.filter(Boolean) : []
+    if (!files.length) return false
     const result = await remoteUploadStudentRecordFiles(files, row)
     return Boolean(result?.uploaded)
   }
@@ -6986,27 +7095,35 @@ export function useDeliveryWorkflow() {
     const file = filesFromInput(input)[0]
     if (input?.target) input.target.value = ''
     if (!file || !row?.studentId || !record?.id || !activeTask.value?.id) return false
-    const result = await runRemote('正在重新上传学生记录...', async () => {
-      const uploaded = await uploadFile(file, `lesson-${activeTask.value.id}-student-record-${row.studentId}`)
-      const replacement = await api.assets.create(activeTask.value.id, {
-        studentId: String(row.studentId),
-        fileId: String(uploaded.id),
-        assetType: studentRecordAssetTypeFor(file),
-        title: record.title || file.name,
-        visible: false,
-        sortOrder: Number(record.sortOrder || 0)
-      })
-      try {
-        await api.assets.remove(record.id, record.version)
-      } catch (error) {
-        if (replacement?.id) {
-          await api.assets.remove(replacement.id, replacement.version).catch(() => {})
+    const uploadState = beginStudentRecordUpload(row, 1)
+    let result = null
+    try {
+      result = await runRemote('正在重新上传学生记录...', async () => {
+        const uploaded = await uploadFile(file, `lesson-${activeTask.value.id}-student-record-${row.studentId}`)
+        uploadState.processed = 1
+        uploadState.phase = 'binding'
+        const replacement = await api.assets.create(activeTask.value.id, {
+          studentId: String(row.studentId),
+          fileId: String(uploaded.id),
+          assetType: studentRecordAssetTypeFor(file),
+          title: record.title || file.name,
+          visible: false,
+          sortOrder: Number(record.sortOrder || 0)
+        })
+        try {
+          await api.assets.remove(record.id, record.version)
+        } catch (error) {
+          if (replacement?.id) {
+            await api.assets.remove(replacement.id, replacement.version).catch(() => {})
+          }
+          throw error
         }
-        throw error
-      }
-      await refreshRemoteLesson(activeTask.value.id)
-      return true
-    }, '')
+        await refreshRemoteLesson(activeTask.value.id)
+        return true
+      }, '')
+    } finally {
+      finishStudentRecordUpload(uploadState, result, [file])
+    }
     return result === true
   }
 
@@ -9323,6 +9440,10 @@ export function useDeliveryWorkflow() {
     if (archiveRunState.phase === 'running') return false
     const requestedTask = activeTask.value
     if (!requestedTask?.id) return false
+    if (hasActiveFileUploads.value) {
+      notify('文件仍在上传，请等待完成后再归档')
+      return false
+    }
     if (allStudentsAbsent.value && !isLessonClosed(requestedTask.status)) {
       return remoteCloseNoAttendance()
     }
@@ -10885,6 +11006,8 @@ export function useDeliveryWorkflow() {
     showReport,
     processingAction,
     uploadProgress,
+    hasActiveFileUploads,
+    stepNavigationLocked,
     jobProgress,
     jobProgressFor,
     toast,
@@ -10953,6 +11076,8 @@ export function useDeliveryWorkflow() {
     artworkStatusFor,
     recordStatusFor,
     commentStatusFor,
+    studentRecordUploadStatusFor,
+    studentRecordUploadSummary,
     studentDraftStatusFor,
     studentDraftErrorFor,
     markStudentDraftDirty,
@@ -11054,6 +11179,7 @@ export function useDeliveryWorkflow() {
     previewCourseware: remotePreviewCourseware,
     uploadStudentRecord: remoteUploadStudentRecord,
     uploadStudentRecordFiles: remoteUploadStudentRecordFiles,
+    retryStudentRecordUpload: remoteRetryStudentRecordUpload,
     replaceStudentRecord: remoteReplaceStudentRecord,
     renameStudentRecord: remoteRenameStudentRecord,
     removeStudentRecord: remoteRemoveStudentRecord,

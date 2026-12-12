@@ -194,6 +194,10 @@ const exitTaskWorkspace = (source) => {
 
 const flushTaskDraftsBeforeNavigation = async (lessonId) => {
   if (!lessonId) return true
+  if (state.hasActiveFileUploads) {
+    state.notify?.('文件仍在上传，请等待完成后再离开课次')
+    return false
+  }
   let saved = true
   if (typeof state.flushShareDraft === 'function') {
     try {
@@ -225,7 +229,17 @@ const flushTaskDraftsBeforeNavigation = async (lessonId) => {
       saved = false
     }
   }
+  if (state.hasActiveFileUploads) {
+    state.notify?.('文件仍在上传，请等待完成后再离开课次')
+    return false
+  }
   return saved
+}
+
+const blockWorkspaceNavigationDuringUpload = () => {
+  if (!state.hasActiveFileUploads) return false
+  state.notify?.('文件仍在上传，请等待完成后再离开课次')
+  return true
 }
 
 const applyTheme = (theme) => {
@@ -341,7 +355,11 @@ watch([() => route.name, () => route.params.lessonId, () => state.isLoggedIn], (
 }, { immediate: true })
 
 onBeforeRouteLeave(async (_to, from) => {
-  if (from.name === 'workspace-task') await flushTaskDraftsBeforeNavigation(from.params.lessonId)
+  if (from.name === 'workspace-task') {
+    if (blockWorkspaceNavigationDuringUpload()) return false
+    await flushTaskDraftsBeforeNavigation(from.params.lessonId)
+    if (blockWorkspaceNavigationDuringUpload()) return false
+  }
   // 保存失败仍允许离开，错误会保留在课次工作区并向老师提示。
   return true
 })
@@ -351,7 +369,9 @@ onBeforeRouteUpdate(async (to, from) => {
     && (to.name !== 'workspace-task'
       || String(from.params.lessonId || '') !== String(to.params.lessonId || ''))
   if (leavingTaskWorkspace) {
+    if (blockWorkspaceNavigationDuringUpload()) return false
     await flushTaskDraftsBeforeNavigation(from.params.lessonId)
+    if (blockWorkspaceNavigationDuringUpload()) return false
   }
   // 同一课次的 query 变化或保存失败均不阻止导航。
   return true

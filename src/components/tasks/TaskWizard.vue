@@ -870,6 +870,8 @@ watch(homeworkEditorOpen, async (open) => {
           v-for="(step, index) in state.steps"
           :key="step.title"
           :class="{ active: state.currentStep === index, finished: step.done === step.total && step.total > 0, muted: step.skipped }"
+          :disabled="state.stepNavigationLocked"
+          :title="state.stepNavigationLocked ? '当前内容处理中，完成后可切换步骤' : undefined"
           @click="goToStep(index)"
         >
           <b>{{ index + 1 }}</b>
@@ -1719,8 +1721,8 @@ watch(homeworkEditorOpen, async (open) => {
       </div>
 
       <footer v-if="state.currentStep !== 2 || (!studentDeliveryDrawerOpen && !studentDeliveryMobileDetailOpen)" class="wizard-actions">
-        <button class="ghost" :disabled="state.currentStep === 0" @click="state.prevStep"><AppIcon name="back" :size="15" />上一步</button>
-        <button v-if="state.currentStep < state.steps.length - 1" class="primary" :disabled="state.isProcessing" @click="state.nextStep"><AppIcon name="next" :size="15" />下一步</button>
+        <button class="ghost" :disabled="state.currentStep === 0 || state.stepNavigationLocked" @click="state.prevStep"><AppIcon name="back" :size="15" />上一步</button>
+        <button v-if="state.currentStep < state.steps.length - 1" class="primary" :disabled="state.stepNavigationLocked" @click="state.nextStep"><AppIcon name="next" :size="15" />下一步</button>
         <button v-else-if="lessonNoAttendance" class="secondary" type="button" @click="emit('back')"><AppIcon name="check" :size="16" />返回列表</button>
         <button v-else-if="state.allStudentsAbsent" class="primary" type="button" :disabled="state.isProcessing" @click="finishNoAttendanceArchiveAndExit"><AppIcon name="check" :size="16" />按无人到课归档</button>
         <button v-else class="primary" :disabled="state.isProcessing || state.archiveRunState?.phase === 'running' || !state.archiveChecklistReady" :title="archiveFinishDisabledTitle" @click="finishArchiveAndExit"><AppIcon name="check" :size="16" />完成归档</button>

@@ -376,6 +376,12 @@ const uploadStudentRecords = async (files, row) => {
   await props.state.uploadStudentRecord?.(files, row)
 }
 
+const retryStudentRecords = async (row) => {
+  if (!row) return
+  setActive(row)
+  await props.state.retryStudentRecordUpload?.(row)
+}
+
 const replaceStudentRecord = async (files, row, record) => {
   if (!row || !record) return
   setActive(row)
@@ -654,6 +660,10 @@ onMounted(() => {
 <template>
   <section class="student-delivery-workspace">
     <header class="student-delivery-head">
+      <span v-if="state.studentRecordUploadSummary?.label" class="student-record-upload-summary" :class="{ 'student-record-upload-summary--active': state.studentRecordUploadSummary.active }">
+        <AppIcon :name="state.studentRecordUploadSummary.active ? 'loading' : 'warning'" :size="14" />
+        {{ state.studentRecordUploadSummary.label }}
+      </span>
       <div class="student-delivery-head-actions">
         <button type="button" class="secondary" @click="openBatch"><AppIcon name="check" :size="15" />批量操作</button>
       </div>
@@ -757,7 +767,11 @@ onMounted(() => {
                   <strong>{{ studentRecordCountFor(row) ? '继续添加记录' : '上传学生记录' }}</strong>
                   <small>拖拽照片/视频，或按 Ctrl/⌘+V 粘贴图片</small>
                 </FileDropPasteZone>
-                <small class="student-record-count">{{ studentRecordCountFor(row) }} 个文件</small>
+                <small class="student-record-count">
+                  {{ studentRecordCountFor(row) }} 个文件
+                  <template v-if="state.studentRecordUploadStatusFor?.(row)"> · {{ state.studentRecordUploadStatusFor(row) }}</template>
+                </small>
+                <button v-if="state.studentRecordUploadStatusFor?.(row)?.startsWith('上传失败')" type="button" class="ghost student-record-retry" @click="retryStudentRecords(row)"><AppIcon name="retry" :size="14" />重试</button>
               </td>
               <td class="delivery-record-cell">
                 <span class="delivery-field-status muted-text">课堂记录</span>
@@ -906,7 +920,7 @@ onMounted(() => {
                 <strong>学生记录</strong>
                 <small>{{ studentRecordCountFor(mobileStudent) ? `已上传 ${studentRecordCountFor(mobileStudent)} 个文件` : '可上传照片或视频' }}</small>
               </span>
-              <span class="mobile-section-status"><span>{{ studentRecordCountFor(mobileStudent) }} 个</span><b>›</b></span>
+              <span class="mobile-section-status"><span>{{ state.studentRecordUploadStatusFor?.(mobileStudent) || `${studentRecordCountFor(mobileStudent)} 个` }}</span><b>›</b></span>
             </button>
 
             <button type="button" class="mobile-student-section-row" @click="openMobileSection('record')">
@@ -985,6 +999,7 @@ onMounted(() => {
               <strong>{{ studentRecordCountFor(mobileStudent) ? '继续添加记录' : '上传学生记录' }}</strong>
               <small>拖拽照片/视频，或按 Ctrl/⌘+V 粘贴图片</small>
             </FileDropPasteZone>
+            <button v-if="state.studentRecordUploadStatusFor?.(mobileStudent)?.startsWith('上传失败')" type="button" class="ghost" @click="retryStudentRecords(mobileStudent)"><AppIcon name="retry" :size="14" />重试失败记录</button>
           </article>
         </section>
 

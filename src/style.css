@@ -34,6 +34,20 @@
   flex: 0 0 auto;
 }
 
+.student-record-upload-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-status-warning-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.student-record-upload-summary--active {
+  color: var(--color-primary);
+}
+
 .student-delivery-head h2 {
   margin: 0;
   font-size: 19px;

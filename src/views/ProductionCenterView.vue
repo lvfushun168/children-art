@@ -61,6 +61,9 @@ const template = computed(() => (project.value ? props.state.portfolioTemplateFo
 const selectedTemplate = computed(() =>
   props.state.portfolioTemplates.find((item) => sameId(item.id, createDraft.templateId)) || props.state.portfolioTemplates[0]
 )
+const selectedStudent = computed(() =>
+  props.state.students.find((student) => sameId(student.id, createDraft.studentId))
+)
 const filteredTemplates = computed(() => {
   const keyword = templateKeyword.value.trim()
   if (!keyword) return props.state.portfolioTemplates
@@ -137,10 +140,6 @@ const goTemplateStep = () => {
     props.state.notify('加载中…')
     return
   }
-  if (!selectedStudentRecords.value.length) {
-    props.state.notify('当前范围内没有可用作品')
-    return
-  }
   setupStep.value = 'template'
 }
 
@@ -162,10 +161,6 @@ const confirmCreate = async () => {
   }
   if (portfolioRecordsLoading.value) {
     props.state.notify('加载中…')
-    return
-  }
-  if (!selectedStudentRecords.value.length) {
-    props.state.notify('当前范围内没有可用作品')
     return
   }
   const created = props.state.createPortfolioProject({
@@ -384,7 +379,7 @@ watch(
                 <span>生成预估</span>
                 <strong>{{ selectedStudentRecords.length }} 幅作品 · 约 {{ estimatedSlides }} 页</strong>
               </div>
-              <button class="primary" :disabled="portfolioRecordsLoading || !selectedStudentRecords.length" @click="goTemplateStep"><AppIcon name="next" :size="16" />下一步：选择模板</button>
+              <button class="primary" :disabled="portfolioRecordsLoading" @click="goTemplateStep"><AppIcon name="next" :size="16" />下一步：选择模板</button>
             </section>
           </section>
 
@@ -401,7 +396,7 @@ watch(
               <div v-if="!selectedStudentRecords.length" class="notice-box">
                 <small v-if="portfolioRecordsLoading"><LoadingSpinner /></small>
                 <small v-else-if="portfolioRecordsError">{{ portfolioRecordsError }}</small>
-                <small v-else-if="createDraft.studentId">该学生暂无可用作品。</small>
+                <small v-else-if="createDraft.studentId">暂无历史作品，可在工作台直接添加图片。</small>
                 <small v-else>请选择学生后查看作品。</small>
               </div>
             </div>
@@ -413,7 +408,7 @@ watch(
             <div class="pc-picked-summary">
               <div>
                 <span>已选条件</span>
-                <strong>{{ selectedStudentRecords[0]?.studentName || '学生' }} · {{ createDraft.termLabel }}</strong>
+                <strong>{{ selectedStudent?.name || selectedStudentRecords[0]?.studentName || '学生' }} · {{ createDraft.termLabel }}</strong>
               </div>
             </div>
 
@@ -447,7 +442,7 @@ watch(
                 <span>将使用模板</span>
                 <strong>{{ selectedTemplate?.name || '系统默认模板' }}</strong>
               </div>
-              <button class="primary" :disabled="portfolioRecordsLoading || !selectedStudentRecords.length" @click="confirmCreate"><AppIcon name="play" :size="16" />进入 PPT 工作台</button>
+              <button class="primary" :disabled="portfolioRecordsLoading" @click="confirmCreate"><AppIcon name="play" :size="16" />进入 PPT 工作台</button>
             </section>
           </section>
         </template>

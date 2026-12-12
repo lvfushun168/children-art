@@ -526,11 +526,7 @@ export function usePortfolioStudio(context) {
   const generatePortfolioDeck = async (project) => {
     if (!project) return null
     const records = orderedProjectRecords(project)
-    if (!records.length) {
-      notify('请先选择要进入作品册的作品')
-      return null
-    }
-    const hydratedRecords = await hydratePortfolioRecords(records)
+    const hydratedRecords = records.length ? await hydratePortfolioRecords(records) : []
     project.deck = buildPortfolioDeck(project, hydratedRecords)
     if (!project.deck) {
       notify('当前模板没有可生成的页面结构')

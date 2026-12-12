@@ -47,6 +47,28 @@ test('没有数据库模板时仍可用内置模板生成作品册', () => {
   assert.equal(deck.slides.length, 4)
 })
 
+test('没有历史作品时仍可生成可编辑的空白作品册', () => {
+  const deck = createPortfolioPptistDocument({
+    project: {
+      title: '小明 · 2026 春季作品册',
+      termLabel: '2026 春季',
+      owner: '普通老师',
+      intro: '',
+      summary: '',
+      teacherMessage: ''
+    },
+    template: portfolioTemplates[0],
+    records: [],
+    student: { id: 7, name: '小明' },
+    klass: { id: 9, name: '创想班' },
+    school: { name: '梦地美术', campus: '西盛校区', watermark: '' }
+  })
+
+  assert.equal(deck.width, 1000)
+  assert.equal(deck.height, 707)
+  assert.equal(deck.slides.length, 3)
+})
+
 test('作品图片优先解析受保护文件，供 PPT 使用 Blob URL', async () => {
   const calls = []
   const source = await resolvePortfolioImageSource({ fileId: 42, artwork: '/api/v1/files/42/content' }, async (fileId) => {

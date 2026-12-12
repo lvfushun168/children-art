@@ -915,16 +915,31 @@ watch(homeworkEditorOpen, async (open) => {
           <div>
             <span>本班 {{ state.sessionStudents.length }} 名学生<template v-if="temporaryStudentCount">（含临时 {{ temporaryStudentCount }} 人）</template></span>
             <strong>{{ state.counts.attend }} 人到课</strong>
+            <small v-if="state.attendanceSaveStatus !== '已保存'" class="attendance-save-status">{{ state.attendanceSaveStatus }}</small>
           </div>
-          <button
-            v-if="canManageTemporaryRoster"
-            type="button"
-            class="secondary"
-            :disabled="state.isProcessing"
-            @click="openTemporaryStudentModal"
-          >
-            <AppIcon name="add" :size="15" />临时加入学生
-          </button>
+          <div class="attendance-summary-actions">
+            <div class="attendance-batch-actions" role="group" aria-label="全员点名">
+              <button
+                v-for="option in attendanceOptions"
+                :key="`all-${option}`"
+                type="button"
+                class="ghost attendance-batch-button"
+                :disabled="lessonDone || state.isProcessing || !state.sessionStudents.length"
+                @click="state.applyAttendanceToAll(option)"
+              >
+                全员{{ option }}
+              </button>
+            </div>
+            <button
+              v-if="canManageTemporaryRoster"
+              type="button"
+              class="secondary"
+              :disabled="state.isProcessing"
+              @click="openTemporaryStudentModal"
+            >
+              <AppIcon name="add" :size="15" />临时加入学生
+            </button>
+          </div>
         </div>
         <div class="roster-table">
           <div
@@ -951,7 +966,7 @@ watch(homeworkEditorOpen, async (open) => {
                     :value="option"
                     :checked="row.attendance === option"
                     :disabled="lessonDone || state.isProcessing"
-                    @change="state.activeStudentId = row.studentId; state.setAttendance(row, option)"
+                    @change="state.activeStudentId = row.studentId; state.applyAttendanceLocally(row, option)"
                   />
                   <span>{{ option }}</span>
                 </label>
@@ -1715,6 +1730,37 @@ watch(homeworkEditorOpen, async (open) => {
 </template>
 
 <style scoped>
+.attendance-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.attendance-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.attendance-batch-button {
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.attendance-save-status {
+  color: var(--color-status-warning-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .archive-blocker-list {
   display: flex;
   flex-wrap: wrap;

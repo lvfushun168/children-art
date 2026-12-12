@@ -1003,6 +1003,33 @@ test('calls temporary roster add/remove and auto-republish share-page endpoints'
   assert.equal(calls[2].options.method, 'POST')
 })
 
+test('sends one batch request for attendance changes', async () => {
+  let received
+  globalThis.fetch = async (url, options) => {
+    received = { url, options }
+    return response(200, { data: { lesson: { id: '205' }, attendance: [] }, meta: {}, error: null })
+  }
+
+  await api.lessons.updateAttendanceBatch('205', {
+    version: 3,
+    items: [
+      { studentId: '40', status: 'ATTENDED', attendanceVersion: 1 },
+      { studentId: '41', status: 'LEAVE', attendanceVersion: 2 }
+    ]
+  }, 'attendance-batch-key', { keepalive: true })
+
+  assert.equal(received.url, '/api/v1/lessons/205/attendance/batch')
+  assert.equal(received.options.method, 'PATCH')
+  assert.equal(received.options.keepalive, true)
+  assert.deepEqual(JSON.parse(received.options.body), {
+    version: 3,
+    items: [
+      { studentId: '40', status: 'ATTENDED', attendanceVersion: 1 },
+      { studentId: '41', status: 'LEAVE', attendanceVersion: 2 }
+    ]
+  })
+})
+
 test('reorders course categories and maps sortOrder cleanly', async () => {
   let received
   globalThis.fetch = async (url, options) => {

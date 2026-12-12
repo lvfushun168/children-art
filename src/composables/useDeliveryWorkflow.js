@@ -145,6 +145,12 @@ const createShareDraftState = () => ({
   savedRevision: 0,
   savedSignature: ''
 })
+const createAttendanceDraftState = () => ({
+  status: 'SAVED',
+  error: '',
+  changes: {},
+  baselines: {}
+})
 const shareDraftSignatureForWorkspace = (workspace) => JSON.stringify({
   taskMode: homeworkIsAssigned(workspace?.homework) ? 'ASSIGNED' : 'NONE',
   content: String(workspace?.homework?.content || ''),
@@ -161,6 +167,7 @@ const totalFeedbackDraftHasUnsavedChanges = (state) => Boolean(state) && (
   Number(state.draftRevision || 0) !== Number(state.savedRevision || 0)
   || ['DIRTY', 'SAVING', 'ERROR'].includes(String(state.draftStatus || '').toUpperCase())
 )
+const attendanceDraftHasUnsavedChanges = (state) => Boolean(state) && Object.keys(state.changes || {}).length > 0
 const PREPARATION_MATERIAL_LABELS = new Set(['范画', '步骤图', '课堂参考图'])
 const displayDateFromValue = (value) => {
   if (!value) return ''
@@ -458,6 +465,7 @@ export function useDeliveryWorkflow() {
   const studentDraftSaveChains = new Map()
   const totalFeedbackSaveTimer = new Map()
   const totalFeedbackSaveChains = new Map()
+  const attendanceSaveChains = new Map()
   const shareDraftSaveTimers = new Map()
   let removeShareDraftPagehide = () => {}
   const archiveRunState = reactive({
@@ -549,6 +557,7 @@ export function useDeliveryWorkflow() {
       savedRevision: 0,
       jobId: null
     },
+    attendanceDraft: createAttendanceDraftState(),
     shareDraft: createShareDraftState(),
     materials: [],
     materialsConfirmedEmpty: false,
@@ -609,6 +618,9 @@ export function useDeliveryWorkflow() {
     if (!workspace.preparationMemory) {
       workspace.preparationMemory = mapPreparationMemory()
     }
+    if (!workspace.attendanceDraft) workspace.attendanceDraft = createAttendanceDraftState()
+    if (!workspace.attendanceDraft.changes) workspace.attendanceDraft.changes = {}
+    if (!workspace.attendanceDraft.baselines) workspace.attendanceDraft.baselines = {}
     if (!workspace.shareDraft) workspace.shareDraft = createShareDraftState()
     if (!workspace.totalFeedback) {
       workspace.totalFeedback = {
@@ -644,6 +656,7 @@ export function useDeliveryWorkflow() {
 
   const activeWorkspace = computed(() => ensureLessonWorkspace(activeTask.value))
   const sessionStudents = computed(() => activeWorkspace.value.studentDeliveries)
+  const attendanceSaveStatus = computed(() => attendanceDraftStatusFor())
   const materials = computed(() => activeWorkspace.value.materials)
   const demoMaterials = computed(() => materials.value.filter((item) => item.type === '范画'))
   const stepMaterials = computed(() => materials.value.filter((item) => item.type === '步骤图'))
@@ -1985,8 +1998,19 @@ export function useDeliveryWorkflow() {
     activeTaskId.value = task.id
   }
 
-  const setAttendance = (row, value) => {
-    row.attendance = value
+  const applyAttendanceLocally = (row, value) => {
+    if (!row?.studentId || !value) return false
+    const workspace = lessonWorkspaces[String(row.lessonId)] || activeWorkspace.value
+    const draft = workspace.attendanceDraft || (workspace.attendanceDraft = createAttendanceDraftState())
+    const key = String(row.studentId)
+    const baseline = draft.baselines[key] || {
+      status: row.attendance || '未标记',
+      note: String(row.note || ''),
+      attendanceVersion: Number(row.attendanceVersion ?? row.version ?? 0)
+    }
+    draft.baselines[key] = baseline
+    const nextStatus = String(value)
+    row.attendance = nextStatus
     if (value !== '到课') {
       row.imageMatched = false
       row.imageConfirmed = false
@@ -1999,6 +2023,38 @@ export function useDeliveryWorkflow() {
       row.imageMatched = Boolean(row.images?.length)
       row.imageConfirmed = row.imageMatched
     }
+    if (nextStatus === baseline.status && String(row.note || '') === baseline.note) {
+      delete draft.changes[key]
+      delete draft.baselines[key]
+    } else {
+      draft.changes[key] = {
+        studentId: row.studentId,
+        status: toApiAttendanceStatus(nextStatus),
+        uiStatus: nextStatus,
+        note: String(row.note || '') || null,
+        attendanceVersion: baseline.attendanceVersion
+      }
+    }
+    draft.status = attendanceDraftHasUnsavedChanges(draft) ? 'DIRTY' : 'SAVED'
+    draft.error = ''
+    return true
+  }
+
+  const applyAttendanceToAll = (value) => {
+    let changed = 0
+    sessionStudents.value.forEach((row) => {
+      if (applyAttendanceLocally(row, value)) changed += 1
+    })
+    return changed
+  }
+
+  const attendanceDraftStatusFor = (lessonId = activeTaskId.value) => {
+    const draft = lessonWorkspaces[String(lessonId)]?.attendanceDraft
+    const status = String(draft?.status || '').toUpperCase()
+    if (status === 'SAVING') return '保存中'
+    if (status === 'ERROR') return '保存失败'
+    if (status === 'DIRTY' || attendanceDraftHasUnsavedChanges(draft)) return '未保存'
+    return '已保存'
   }
 
   const toggleMaterialVisible = (material) => {
@@ -3281,6 +3337,10 @@ export function useDeliveryWorkflow() {
       : currentStep.value
     const previous = currentStep.value
     if (next === previous) return true
+    if (previous === 1 && next !== 1) {
+      const saved = await flushAttendance(activeTaskId.value, { notifyOnError: true })
+      if (!saved) return false
+    }
     if (previous === 3 && next !== 3) {
       try {
         await flushShareDraft(activeTaskId.value, {
@@ -4257,6 +4317,7 @@ export function useDeliveryWorkflow() {
     const teacherEffectValue = value?.teacherEffect?.teacherEffect || value?.m3?.teacherEffect?.teacherEffect
     const teacherEffect = teacherEffectValue || createTeacherEffectPlaceholder(lesson)
     const workspace = ensureLessonWorkspace(lesson)
+    const attendanceDraft = workspace.attendanceDraft || (workspace.attendanceDraft = createAttendanceDraftState())
     const shareDraftState = workspace.shareDraft || (workspace.shareDraft = createShareDraftState())
     const preserveLocalShareDraft = shareDraftHasUnsavedChanges(shareDraftState)
       ? {
@@ -4348,6 +4409,12 @@ export function useDeliveryWorkflow() {
         uploadFailures: artworkUploadFailures.get(String(attendanceRow.studentId)) || [],
         shareReady: Boolean(draft.accessLinks?.some((link) => sameId(link.studentId, attendanceRow.studentId))),
         archived: lesson.status === '已完成'
+      }
+      const localAttendance = attendanceDraft.changes?.[String(attendanceRow.studentId)]
+      if (localAttendance) {
+        row.attendance = localAttendance.uiStatus
+        row.note = localAttendance.note || ''
+        row.attendanceVersion = localAttendance.attendanceVersion
       }
       summarizeRowArtworks(row, rowArtworks, studentAssets)
       syncRemoteStudentDraft(row)
@@ -5082,6 +5149,9 @@ export function useDeliveryWorkflow() {
       }
       if (totalFeedbackDraftHasUnsavedChanges(workspace.totalFeedback)) {
         void flushTotalFeedback({ keepalive: true })
+      }
+      if (attendanceDraftHasUnsavedChanges(workspace.attendanceDraft)) {
+        void flushAttendance(lessonId, { keepalive: true, notifyOnError: false })
       }
     }
     window.addEventListener('pagehide', handlePageHide)
@@ -6254,6 +6324,10 @@ export function useDeliveryWorkflow() {
     const selectionSequence = selectionSequenceOverride ?? ++lessonSelectionSequence
     const previousTaskId = activeTaskId.value
     if (previousTaskId && !sameId(previousTaskId, task.id)) {
+      if (!(await flushAttendance(previousTaskId, { notifyOnError: true }))) {
+        notify('出勤保存失败，请重试后再切换')
+        return null
+      }
       let shareDraftSaved = true
       try {
         shareDraftSaved = await flushShareDraft(previousTaskId, {
@@ -6350,14 +6424,95 @@ export function useDeliveryWorkflow() {
     return true
   }
 
-  const remoteSetAttendance = async (row, value) => {
-    if (!activeTask.value?.id || !row?.studentId) return false
-    const result = await runRemote('正在保存出勤...', () => api.lessons.updateAttendance(activeTask.value.id, row.studentId, {
-      status: toApiAttendanceStatus(value), note: row.note || undefined, version: activeTask.value.version, attendanceVersion: row.attendanceVersion || row.version || undefined
-    }))
-    if (!result) return false
-    await refreshRemoteLesson(activeTask.value.id)
-    return true
+  const flushAttendance = async (lessonId = activeTaskId.value, { keepalive = false, notifyOnError = true } = {}) => {
+    const key = String(lessonId || '')
+    const workspace = lessonWorkspaces[key]
+    const draft = workspace?.attendanceDraft
+    if (!workspace || !draft || !attendanceDraftHasUnsavedChanges(draft)) return true
+    const currentChain = attendanceSaveChains.get(key)
+    if (currentChain) return currentChain
+    const task = [activeTask.value, ...tasks, ...inboxLessons, ...scheduleLessons]
+      .find((item) => sameId(item?.id, lessonId))
+    if (!task?.id) return false
+
+    const submittedChanges = Object.values(draft.changes).map((item) => ({ ...item }))
+    const body = {
+      version: Number(task.version || 0),
+      items: submittedChanges.map((item) => ({
+        studentId: String(item.studentId),
+        status: item.status,
+        note: item.note,
+        attendanceVersion: item.attendanceVersion
+      }))
+    }
+    draft.status = 'SAVING'
+    draft.error = ''
+    const submit = () => api.lessons.updateAttendanceBatch(
+      lessonId,
+      body,
+      createIdempotencyKey('LESSON_ATTENDANCE_BATCH'),
+      { keepalive }
+    )
+    const operation = (async () => {
+      let result = null
+      if (notifyOnError) {
+        result = await runRemote('正在保存出勤...', submit, '', async () => {
+          await refreshRemoteLesson(lessonId, { force: true })
+          return null
+        })
+      } else {
+        const processingToken = beginProcessing('正在保存出勤...')
+        try {
+          result = await submit()
+        } catch {
+          result = null
+        } finally {
+          endProcessing(processingToken)
+        }
+      }
+      if (!result) {
+        draft.status = 'ERROR'
+        draft.error = '出勤保存失败'
+        return false
+      }
+
+      const returnedAttendance = (result.attendance || []).map(mapAttendance)
+      const returnedByStudent = new Map(returnedAttendance.map((item) => [String(item.studentId), item]))
+      const missing = submittedChanges.filter((item) => !returnedByStudent.has(String(item.studentId)))
+      if (missing.length) {
+        draft.status = 'ERROR'
+        draft.error = '出勤保存结果不完整'
+        if (notifyOnError) notify(draft.error, 'error')
+        return false
+      }
+
+      mergeLessonRecord(result.lesson || {})
+      submittedChanges.forEach((submitted) => {
+        const currentChange = draft.changes[String(submitted.studentId)]
+        const returned = returnedByStudent.get(String(submitted.studentId))
+        const row = workspace.studentDeliveries.find((item) => sameId(item.studentId, submitted.studentId))
+        if (row && (!currentChange || currentChange.status === submitted.status)) {
+          row.attendance = returned.attendance
+          row.note = returned.note || ''
+          row.attendanceVersion = returned.version
+        }
+        if (currentChange
+          && currentChange.status === submitted.status
+          && currentChange.note === submitted.note
+          && currentChange.attendanceVersion === submitted.attendanceVersion) {
+          delete draft.changes[String(submitted.studentId)]
+          delete draft.baselines[String(submitted.studentId)]
+        }
+      })
+      draft.status = attendanceDraftHasUnsavedChanges(draft) ? 'DIRTY' : 'SAVED'
+      draft.error = ''
+      return true
+    })()
+    attendanceSaveChains.set(key, operation)
+    operation.finally(() => {
+      if (attendanceSaveChains.get(key) === operation) attendanceSaveChains.delete(key)
+    }).catch(() => {})
+    return operation
   }
 
   // 将选中的已有学生合入本地学生目录缓存，避免跨页搜索加入的学生在列表/卡片中缺少信息
@@ -6405,6 +6560,11 @@ export function useDeliveryWorkflow() {
     )
     if (!workspacePayload) return false
     await applyRemoteLesson(task.id, workspacePayload)
+    const attendanceDraft = ensureLessonWorkspace(task).attendanceDraft
+    delete attendanceDraft.changes[String(row.studentId)]
+    delete attendanceDraft.baselines[String(row.studentId)]
+    attendanceDraft.status = attendanceDraftHasUnsavedChanges(attendanceDraft) ? 'DIRTY' : 'SAVED'
+    attendanceDraft.error = ''
     lessonWorkspaceLoaded.add(String(task.id))
     parentSendChecklist.value = { lessonId: null, students: [] }
     if (currentStep.value === 4) {
@@ -10648,6 +10808,7 @@ export function useDeliveryWorkflow() {
     studentProfileFields,
     studentProfileAudits,
     sessionStudents,
+    attendanceSaveStatus,
     archives,
     archiveRecords,
     aiCallLogs,
@@ -10865,7 +11026,10 @@ export function useDeliveryWorkflow() {
     switchCampus: remoteSwitchCampus,
     logout: remoteLogout,
     savePreferences: remoteSavePreferences,
-    setAttendance: remoteSetAttendance,
+    setAttendance: applyAttendanceLocally,
+    applyAttendanceLocally,
+    applyAttendanceToAll,
+    flushAttendance,
     searchTemporaryStudentCandidates,
     addTemporaryStudent: remoteAddTemporaryStudent,
     removeTemporaryStudent: remoteRemoveTemporaryStudent,

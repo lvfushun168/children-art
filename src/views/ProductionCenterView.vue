@@ -7,6 +7,7 @@ import PageHead from '../components/layout/PageHead.vue'
 import AppDateRangePicker from '../components/common/AppDateRangePicker.vue'
 import AppModal from '../components/common/AppModal.vue'
 import FormField from '../components/common/FormField.vue'
+import AdaptiveSelect from '../components/common/AdaptiveSelect.vue'
 import PptistWorkspace from '../components/production/PptistWorkspace.vue'
 import ProtectedMedia from '../components/common/ProtectedMedia.vue'
 import { sameId } from '../services/mappers'
@@ -361,10 +362,13 @@ watch(
             <div class="form-grid pc-create-form">
               <label class="wide">
                 学生
-                <select v-model="createDraft.studentId">
-                  <option value="">请选择学生</option>
-                  <option v-for="option in studentOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-                </select>
+                <AdaptiveSelect
+                  v-model="createDraft.studentId"
+                  :options="studentOptions"
+                  placeholder="请选择学生"
+                  search-placeholder="输入学生姓名"
+                  :searchable="true"
+                />
               </label>
               <label>
                 学期

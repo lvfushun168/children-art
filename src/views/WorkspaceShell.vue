@@ -215,6 +215,16 @@ const flushTaskDraftsBeforeNavigation = async (lessonId) => {
       saved = false
     }
   }
+  if (typeof state.flushAttendance === 'function') {
+    try {
+      const attendanceSaved = await state.flushAttendance(lessonId, { notifyOnError: false })
+      if (!attendanceSaved) {
+        saved = false
+      }
+    } catch {
+      saved = false
+    }
+  }
   return saved
 }
 

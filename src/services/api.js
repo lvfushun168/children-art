@@ -209,6 +209,7 @@ export const api = {
     remove: (lessonId, version) => request(`/lessons/${id(lessonId)}${queryString({ version })}`, { method: 'DELETE' }),
     attendance: (lessonId) => request(`/lessons/${id(lessonId)}/attendance`),
     updateAttendance: (lessonId, studentId, body) => request(`/lessons/${id(lessonId)}/attendance/${id(studentId)}`, { method: 'PATCH', body }),
+    updateAttendanceBatch: (lessonId, body, key, options = {}) => request(`/lessons/${id(lessonId)}/attendance/batch`, { ...options, method: 'PATCH', body, idempotencyKey: key }),
     addTemporaryStudent: (lessonId, body) => request(`/lessons/${id(lessonId)}/attendance/temporary-students`, { method: 'POST', body }),
     removeTemporaryStudent: (lessonId, studentId, params = {}) => request(`/lessons/${id(lessonId)}/attendance/temporary-students/${id(studentId)}${queryString(params)}`, { method: 'DELETE' }),
     transition: (lessonId, body) => request(`/lessons/${id(lessonId)}/status-transitions`, { method: 'POST', body }),

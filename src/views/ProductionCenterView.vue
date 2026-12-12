@@ -41,6 +41,8 @@ const exporting = ref(false)
 const templateName = ref('')
 const templateKeyword = ref('')
 const showTemplateSaveDialog = ref(false)
+const showExportDialog = ref(false)
+const assetPanelCollapsed = ref(false)
 const leaveAfterTemplateDecision = ref(false)
 const createDraft = reactive({
   templateId: 'term-a4-landscape',
@@ -191,6 +193,8 @@ const leaveWorkbench = () => {
   latestDeck.value = null
   setupStep.value = 'template'
   showTemplateSaveDialog.value = false
+  showExportDialog.value = false
+  assetPanelCollapsed.value = false
   leaveAfterTemplateDecision.value = false
 }
 
@@ -292,12 +296,32 @@ const skipTemplateSave = () => {
   leaveWorkbench()
 }
 
+const toggleAssetPanel = async () => {
+  assetPanelCollapsed.value = !assetPanelCollapsed.value
+  await nextTick()
+  // 侧栏展开/收起会改变舞台宽度，通知内嵌画布重新计算自适应尺寸。
+  window.requestAnimationFrame(() => {
+    window.dispatchEvent(new Event('resize'))
+  })
+}
+
+const openExportDialog = () => {
+  const deck = captureDeck()
+  if (!project.value || !deck?.slides?.length) {
+    props.state.notify('请先生成作品册内容')
+    return
+  }
+  showExportDialog.value = true
+}
+
 const recordExport = async () => {
   const deck = captureDeck()
   if (!project.value || !deck?.slides?.length) {
     props.state.notify('请先生成作品册内容')
     return
   }
+  // 先关闭确认弹窗，避免遮罩干扰画布截图或与上传遮罩重叠。
+  showExportDialog.value = false
   exporting.value = true
   await nextTick()
   try {
@@ -461,11 +485,11 @@ watch(
         </div>
         <div class="pc-editor-actions">
           <button class="ghost" @click="openTemplateSaveDialog(false)"><AppIcon name="save" :size="15" />保存为模板</button>
-          <button class="primary" :class="{ 'is-loading': exporting }" :disabled="exporting" @click="recordExport"><span v-if="exporting" class="btn-spinner" aria-hidden="true"></span><AppIcon v-else name="download" :size="16" />{{ exporting ? '导出中…' : '导出作品册' }}</button>
+          <button class="primary" :class="{ 'is-loading': exporting }" :disabled="exporting" @click="openExportDialog"><span v-if="exporting" class="btn-spinner" aria-hidden="true"></span><AppIcon v-else name="download" :size="16" />{{ exporting ? '导出中…' : '导出作品册' }}</button>
         </div>
       </header>
 
-      <section class="pc-workbench" @dragover.prevent @drop.prevent="onWorkbenchDrop">
+      <section class="pc-workbench" :class="{ 'is-asset-collapsed': assetPanelCollapsed }" @dragover.prevent @drop.prevent="onWorkbenchDrop">
         <div class="panel pc-ppt-stage">
           <PptistWorkspace
             v-if="editorDocument"
@@ -477,46 +501,63 @@ watch(
           />
         </div>
 
-        <aside class="panel pc-asset-panel">
-          <div class="mini-head">
-            <div>
-              <span>学生作品池</span>
-              <strong>{{ visibleProjectRecords.length }} / {{ allProjectRecords.length }} 幅</strong>
-            </div>
-          </div>
-          <input v-model="assetFilter.keyword" class="pc-search" placeholder="搜索课程、日期、课评" />
-          <label class="archive-check pc-inline-check">
-            <input v-model="assetFilter.highlightOnly" type="checkbox" />
-            <span>只看高光</span>
-          </label>
-          <div class="pc-asset-list">
-            <article
-              v-for="record in visibleProjectRecords"
-              :key="record.id"
-              class="pc-asset-card"
-              draggable="true"
-              @dragstart="onRecordDragStart($event, record)"
-            >
-              <ProtectedMedia :file-id="record.fileId" :src="record.artwork" :alt="record.course" />
+        <aside class="panel pc-asset-panel" :class="{ 'is-collapsed': assetPanelCollapsed }">
+          <template v-if="!assetPanelCollapsed">
+            <div class="mini-head pc-asset-head">
               <div>
-                <strong>{{ record.course }}</strong>
-                <small>{{ record.date }} · {{ record.className }}</small>
-                <HighlightMark v-if="record.highlight" :size="13" />
+                <span>学生作品池</span>
+                <strong>{{ visibleProjectRecords.length }} / {{ allProjectRecords.length }} 幅</strong>
               </div>
-              <div class="button-pair">
-                <button class="ghost" @click="copyRecordImage(record)"><AppIcon name="copy" :size="15" />复制图片</button>
-                <button class="ghost" @click="copyRecordText(record)"><AppIcon name="copy" :size="15" />复制课评</button>
-              </div>
-            </article>
-          </div>
-
-          <section class="pc-export-box">
-            <div>
-              <span>导出文件名</span>
-              <strong>{{ exportFileName }}</strong>
-              <small>{{ state.portfolioCloudPathFor(project) }}</small>
+              <button
+                class="ghost icon-only pc-asset-toggle"
+                type="button"
+                aria-label="收起作品池"
+                title="收起作品池"
+                :aria-expanded="true"
+                @click="toggleAssetPanel"
+              >
+                <AppIcon name="panel-right-close" :size="16" />
+              </button>
             </div>
-          </section>
+            <input v-model="assetFilter.keyword" class="pc-search" placeholder="搜索课程、日期、课评" />
+            <label class="archive-check pc-inline-check">
+              <input v-model="assetFilter.highlightOnly" type="checkbox" />
+              <span>只看高光</span>
+            </label>
+            <div class="pc-asset-list">
+              <article
+                v-for="record in visibleProjectRecords"
+                :key="record.id"
+                class="pc-asset-card"
+                draggable="true"
+                @dragstart="onRecordDragStart($event, record)"
+              >
+                <ProtectedMedia :file-id="record.fileId" :src="record.artwork" :alt="record.course" />
+                <div>
+                  <strong>{{ record.course }}</strong>
+                  <small>{{ record.date }} · {{ record.className }}</small>
+                  <HighlightMark v-if="record.highlight" :size="13" />
+                </div>
+                <div class="button-pair">
+                  <button class="ghost" @click="copyRecordImage(record)"><AppIcon name="copy" :size="15" />复制图片</button>
+                  <button class="ghost" @click="copyRecordText(record)"><AppIcon name="copy" :size="15" />复制课评</button>
+                </div>
+              </article>
+            </div>
+          </template>
+          <button
+            v-else
+            class="pc-asset-rail"
+            type="button"
+            aria-label="展开作品池"
+            title="展开作品池"
+            :aria-expanded="false"
+            @click="toggleAssetPanel"
+          >
+            <AppIcon name="panel-right-open" :size="16" />
+            <span class="pc-asset-rail-label">学生作品池</span>
+            <em class="pc-asset-rail-count">{{ allProjectRecords.length }}</em>
+          </button>
         </aside>
       </section>
     </div>
@@ -536,6 +577,28 @@ watch(
       <button v-if="leaveAfterTemplateDecision" class="ghost" type="button" @click="skipTemplateSave"><AppIcon name="back" :size="15" />不保存，返回模板选择</button>
       <button v-else class="ghost icon-only" type="button" @click="showTemplateSaveDialog = false" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
       <button class="primary" type="button" :disabled="!templateName.trim()" @click="saveAsTemplate"><AppIcon name="save" :size="16" />保存模板</button>
+    </template>
+  </AppModal>
+
+  <AppModal
+    :open="showExportDialog"
+    eyebrow="导出作品册"
+    :title="project?.title || '导出作品册'"
+    :close-disabled="exporting"
+    :dismiss-on-backdrop="!exporting"
+    modal-class="pc-export-modal"
+    @close="showExportDialog = false"
+  >
+    <section v-if="project" class="pc-export-box">
+      <div>
+        <span>导出文件名</span>
+        <strong>{{ exportFileName }}</strong>
+        <small>{{ state.portfolioCloudPathFor(project) }}</small>
+      </div>
+    </section>
+    <template #actions>
+      <button class="ghost" type="button" :disabled="exporting" @click="showExportDialog = false">取消</button>
+      <button class="primary" type="button" :class="{ 'is-loading': exporting }" :disabled="exporting" @click="recordExport"><span v-if="exporting" class="btn-spinner" aria-hidden="true"></span><AppIcon v-else name="download" :size="16" />{{ exporting ? '导出中…' : '确认导出' }}</button>
     </template>
   </AppModal>
 </template>

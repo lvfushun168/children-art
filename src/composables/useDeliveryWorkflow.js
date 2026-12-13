@@ -3438,7 +3438,7 @@ export function useDeliveryWorkflow() {
     return presentation
   }
 
-  const runRemote = async (label, action, success = '', onConflict = null) => {
+  const runRemote = async (label, action, success = '', onConflict = null, onError = null) => {
     const processingToken = beginProcessing(label)
     try {
       const result = await action()
@@ -3460,6 +3460,11 @@ export function useDeliveryWorkflow() {
         return recovered.value ?? true
       }
       if (recovered) return recovered
+      const errorMessage = typeof onError === 'function' ? onError(error) : ''
+      if (errorMessage) {
+        notify(errorMessage, 'error')
+        return null
+      }
       notifyRemoteError(error)
       return null
     } finally {
@@ -9286,6 +9291,79 @@ export function useDeliveryWorkflow() {
     return { handled: true, value: true, message: '课效图生成已在处理中，页面状态已同步' }
   }
 
+  const teacherEffectErrorMessage = (step, error) => {
+    const code = String(error?.code || '').toUpperCase()
+    const status = Number(error?.status || 0)
+    const permission = String(error?.details?.permission || '')
+    const requestId = String(error?.requestId || '').trim()
+    const supportReference = requestId ? `（反馈编号 ${requestId}）` : ''
+    const withReference = (message) => `${message}${supportReference}`
+    const permissionMessages = {
+      'lesson.read': '课次信息读取权限不足，管理员核对当前账号授权后可重试。',
+      'teacher-effect.edit': '课效图配置保存权限不足，管理员核对当前账号授权后可重试。',
+      'teacher-effect.generate': '课效长图生成权限不足，管理员核对当前账号授权后可重试。',
+      'teacher-effect.confirm': '课效长图确认权限不足，管理员核对当前账号授权后可重试。',
+      'file.upload': '课效长图上传权限不足，管理员核对当前账号授权后可重试。'
+    }
+    const stepMessages = {
+      load: '课效图信息暂时无法载入，重新打开课次后可重试。',
+      draft: '课效图设置未能保存，稍后可重试。',
+      upload: '课效长图未能上传，稍后可重试。',
+      commit: '课效长图未能保存，重新生成后可重试。',
+      refresh: '课效长图已保存，但页面未能更新；重新打开课次可查看。',
+      confirm: '课效长图已生成，但未能确认；重新打开课次后可再次确认。'
+    }
+    const baseMessage = stepMessages[step] || '课效长图操作暂未完成，稍后可重试。'
+
+    if (permission) return withReference(permissionMessages[permission] || '课效长图操作权限不足，管理员核对当前账号授权后可重试。')
+    if (code === 'CAMPUS_ACCESS_DENIED') {
+      return withReference('当前校区无法处理这节课，切换至课次所属校区后可继续。')
+    }
+    if (code === 'PERMISSION_DENIED' || status === 403) {
+      return withReference('课效长图操作未能通过校验，重新打开课次后可重试；再次出现时联系管理员。')
+    }
+    if (code === 'TOKEN_EXPIRED' || code === 'AUTHENTICATION_REQUIRED' || status === 401) {
+      return withReference('登录状态已过期，重新登录后可继续。')
+    }
+    if (code === 'UPLOAD_INCOMPLETE') {
+      return withReference('课效长图尚未上传完成，稍后可重试。')
+    }
+    if (code === 'INVALID_STATE_TRANSITION') {
+      const message = /处理中/.test(String(error?.message || ''))
+        ? '课效长图正在处理中，稍后刷新查看。'
+        : '课次或课效图状态已变化，重新打开课次后可重试。'
+      return withReference(message)
+    }
+    if (code === 'VERSION_CONFLICT' || status === 409) {
+      return withReference('课效图内容已更新，重新打开课次后再生成。')
+    }
+    if (code === 'TRANSITION_PRECONDITION_FAILED') {
+      const message = step === 'confirm'
+        ? '课效长图尚未生成成功，重新生成后再确认。'
+        : '还没有可用于课效长图的已确认图片，请先确认学生作品。'
+      return withReference(message)
+    }
+    if (code === 'RESOURCE_NOT_FOUND' || code === 'LESSON_NOT_FOUND') {
+      return withReference('课次信息已变化，返回列表后重新打开课次。')
+    }
+    if (code === 'FILE_NOT_FOUND' || code === 'FILE_NOT_READY') {
+      return withReference('课效长图文件暂未就绪，重新生成后可重试。')
+    }
+    if (code === 'FILE_TOO_LARGE' || status === 413) {
+      return withReference('课效长图尺寸过大，减少图片或调低宽度后可重试。')
+    }
+    if (code === 'INVALID_REQUEST') {
+      return withReference('课效图参数或图片尺寸不符合要求，调整后可重试。')
+    }
+    if (code === 'NETWORK_ERROR' || status === 0) {
+      return withReference(`网络连接中断，${baseMessage}`)
+    }
+    if (code === 'INTERNAL_ERROR' || status >= 500) {
+      return withReference(`${baseMessage} 再次出现时联系管理员。`)
+    }
+    return withReference(baseMessage)
+  }
+
   const remoteArchiveTeacherEffectImage = async (config = null, renderedImage = null) => {
     const lesson = activeTask.value
     if (!lesson?.id) return false
@@ -9300,7 +9378,7 @@ export function useDeliveryWorkflow() {
         effect = await api.m5.teacherEffect(lesson.id)
       } catch (error) {
         if (error?.status !== 404 && error?.code !== 'RESOURCE_NOT_FOUND') {
-          notify(remoteErrorMessage(error, '老师课效图加载失败'), 'error')
+          notify(teacherEffectErrorMessage('load', error) || remoteErrorMessage(error, '老师课效图加载失败'), 'error')
           return false
         }
       }
@@ -9328,7 +9406,7 @@ export function useDeliveryWorkflow() {
           rendererVersion: renderedImage.rendererVersion || 'teacher-effect-canvas-v2'
         },
         version: effect?.id ? effect.version : 0
-      }))
+      }), '', null, (error) => teacherEffectErrorMessage('draft', error))
       if (!draft?.id) return false
     }
 
@@ -9336,7 +9414,7 @@ export function useDeliveryWorkflow() {
       renderedImage.file,
       `teacher-effect-${lesson.id}`,
       { idempotencyKey: createIdempotencyKey(`teacher-effect-file:${lesson.id}:${draft.version}`) }
-    ))
+    ), '', null, (error) => teacherEffectErrorMessage('upload', error))
     if (!uploaded?.id) return false
     const uploadedFileId = String(uploaded.id)
 
@@ -9351,10 +9429,17 @@ export function useDeliveryWorkflow() {
         sha256: uploaded.sha256,
         rendererVersion: renderedImage.rendererVersion || 'teacher-effect-canvas-v2'
       }, createIdempotencyKey(`teacher-effect-render:${lesson.id}:${draft.version}`)),
-      ''
+      '',
+      null,
+      (error) => teacherEffectErrorMessage('commit', error)
     )
     if (!committed) return false
-    await refreshRemoteLesson(lesson.id, { force: true })
+    try {
+      await refreshRemoteLesson(lesson.id, { force: true })
+    } catch (error) {
+      notify(teacherEffectErrorMessage('refresh', error) || remoteErrorMessage(error, '课效长图已保存，但页面状态更新失败'), 'error')
+      return false
+    }
     return remoteConfirmTeacherEffect()
   }
 
@@ -9364,9 +9449,15 @@ export function useDeliveryWorkflow() {
       notify('请先生成老师课效图')
       return false
     }
-    const result = await runRemote('正在确认老师课效图...', () => api.m5.confirmTeacherEffect(effect.id, { version: effect.version }), '')
+    const result = await runRemote('正在确认老师课效图...', () => api.m5.confirmTeacherEffect(effect.id, { version: effect.version }), '', null,
+      (error) => teacherEffectErrorMessage('confirm', error))
     if (!result) return false
-    await refreshRemoteLesson(activeTask.value.id)
+    try {
+      await refreshRemoteLesson(activeTask.value.id)
+    } catch (error) {
+      notify(teacherEffectErrorMessage('refresh', error) || remoteErrorMessage(error, '课效长图已确认，但页面状态更新失败'), 'error')
+      return false
+    }
     return true
   }
 

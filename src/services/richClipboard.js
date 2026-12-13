@@ -4,15 +4,20 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character
 
 const textHtml = (value) => escapeHtml(value).replace(/\r?\n/g, '<br>')
 
+const artworkRecordsForStudent = (student) => Array.isArray(student?.artworks) && student.artworks.length
+  ? student.artworks.filter((artwork) => !artwork.status || artwork.status === 'ACTIVE')
+    .sort((left, right) => Number(left.sortOrder || 0) - Number(right.sortOrder || 0))
+  : student?.fileId ? [{ fileId: student.fileId, title: student.artworkTitle || '' }] : []
+
+export const hasCurrentParentArtwork = (student) => artworkRecordsForStudent(student)
+  .some((artwork) => Boolean(artwork.displayFileId || artwork.fileId))
+
 export const buildCurrentParentBlocks = ({ totalFeedback, student, materials }) => {
   const blocks = []
   const total = String(totalFeedback?.content || '').trim()
   if (total) blocks.push({ type: 'TOTAL_FEEDBACK', text: total })
 
-  const artworks = Array.isArray(student?.artworks) && student.artworks.length
-    ? student.artworks.filter((artwork) => !artwork.status || artwork.status === 'ACTIVE')
-      .sort((left, right) => Number(left.sortOrder || 0) - Number(right.sortOrder || 0))
-    : student?.fileId ? [{ fileId: student.fileId, title: student.artworkTitle || '' }] : []
+  const artworks = artworkRecordsForStudent(student)
   for (const artwork of artworks) {
     const fileId = artwork.displayFileId || artwork.fileId
     if (fileId) blocks.push({ type: 'ARTWORK', fileId, text: artwork.title || artwork.artworkTitle || '' })

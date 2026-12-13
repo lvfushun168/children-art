@@ -4,7 +4,8 @@ import {
   buildCurrentParentBlocks,
   buildParentRichContent,
   compressClipboardImage,
-  copyParentRichContent
+  copyParentRichContent,
+  hasCurrentParentArtwork
 } from '../src/services/richClipboard.js'
 
 class FakeFileReader {
@@ -153,6 +154,13 @@ test('普通图片压缩为 JPEG 并限制最长边，透明图片保留 PNG', a
 test('当前学生所有内容为空时不能复制', async () => {
   await assert.rejects(buildParentRichContent([], async () => new Blob(['image'], { type: 'image/png' })),
     /没有可复制的图文/)
+})
+
+test('没有可用作品时不允许复制家长图文', () => {
+  assert.equal(hasCurrentParentArtwork({ artworks: [] }), false)
+  assert.equal(hasCurrentParentArtwork({ artworks: [{ status: 'DELETED', fileId: '11' }] }), false)
+  assert.equal(hasCurrentParentArtwork({ artworks: [{ status: 'ACTIVE', fileId: '11' }] }), true)
+  assert.equal(hasCurrentParentArtwork({ fileId: '12' }), true)
 })
 
 test('图片读取失败时复制失败，且在异步读取前调用剪贴板写入', async () => {

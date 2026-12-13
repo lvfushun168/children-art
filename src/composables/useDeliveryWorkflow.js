@@ -97,7 +97,7 @@ import { confirmAction } from '../services/confirmDialog'
 import { clearProtectedMediaCache } from '../services/protectedMediaCache'
 import { markdownToPlainText } from '../services/markdown.js'
 import { copyTextToClipboard } from '../services/clipboard'
-import { buildCurrentParentBlocks, copyParentRichContent } from '../services/richClipboard.js'
+import { buildCurrentParentBlocks, copyParentRichContent, hasCurrentParentArtwork } from '../services/richClipboard.js'
 import { mergeJobStream } from '../services/jobStream.js'
 import { loadAllPageItems } from '../utils/pagination'
 import { addDaysValue, rangeDayCount } from '../utils/scheduleCalendar'
@@ -152,6 +152,12 @@ const createAttendanceDraftState = () => ({
   changes: {},
   baselines: {}
 })
+const createParentSendDraftState = () => ({
+  status: 'SAVED',
+  error: '',
+  changes: {},
+  baselines: {}
+})
 const shareDraftSignatureForWorkspace = (workspace) => JSON.stringify({
   taskMode: homeworkIsAssigned(workspace?.homework) ? 'ASSIGNED' : 'NONE',
   content: String(workspace?.homework?.content || ''),
@@ -169,6 +175,7 @@ const totalFeedbackDraftHasUnsavedChanges = (state) => Boolean(state) && (
   || ['DIRTY', 'SAVING', 'ERROR'].includes(String(state.draftStatus || '').toUpperCase())
 )
 const attendanceDraftHasUnsavedChanges = (state) => Boolean(state) && Object.keys(state.changes || {}).length > 0
+const parentSendDraftHasUnsavedChanges = (state) => Boolean(state) && Object.keys(state.changes || {}).length > 0
 const PREPARATION_MATERIAL_LABELS = new Set(['范画', '步骤图', '课堂参考图'])
 const displayDateFromValue = (value) => {
   if (!value) return ''
@@ -468,6 +475,7 @@ export function useDeliveryWorkflow() {
   const totalFeedbackSaveTimer = new Map()
   const totalFeedbackSaveChains = new Map()
   const attendanceSaveChains = new Map()
+  const parentSendSaveChains = new Map()
   const shareDraftSaveTimers = new Map()
   let removeShareDraftPagehide = () => {}
   const archiveRunState = reactive({
@@ -560,6 +568,7 @@ export function useDeliveryWorkflow() {
       jobId: null
     },
     attendanceDraft: createAttendanceDraftState(),
+    parentSendDraft: createParentSendDraftState(),
     shareDraft: createShareDraftState(),
     materials: [],
     materialsConfirmedEmpty: false,
@@ -623,6 +632,9 @@ export function useDeliveryWorkflow() {
     if (!workspace.attendanceDraft) workspace.attendanceDraft = createAttendanceDraftState()
     if (!workspace.attendanceDraft.changes) workspace.attendanceDraft.changes = {}
     if (!workspace.attendanceDraft.baselines) workspace.attendanceDraft.baselines = {}
+    if (!workspace.parentSendDraft) workspace.parentSendDraft = createParentSendDraftState()
+    if (!workspace.parentSendDraft.changes) workspace.parentSendDraft.changes = {}
+    if (!workspace.parentSendDraft.baselines) workspace.parentSendDraft.baselines = {}
     if (!workspace.shareDraft) workspace.shareDraft = createShareDraftState()
     if (!workspace.totalFeedback) {
       workspace.totalFeedback = {
@@ -1761,7 +1773,7 @@ export function useDeliveryWorkflow() {
         title: activeTask.value?.status === '已完成' ? '家长发送记录' : '逐学生发给家长',
         meta: !sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
           ? '进入第五步后读取发送清单'
-          : `已确认 ${parentSendChecklist.value.students.filter((student) => student.checked).length}/${attendingRows.value.length} 位到课学生`,
+          : `已确认 ${parentSendChecklist.value.students.filter((student) => student.checked).length}/${attendingRows.value.length} 位到课学生${parentSendDraftStatusFor() === '未保存' ? ' · 待保存' : ''}`,
         action: '逐人发送并勾选',
         required: true,
         item: activeTask.value?.status === '已完成' ? parentTouchHistoryFor({
@@ -2082,6 +2094,15 @@ export function useDeliveryWorkflow() {
     if (status === 'SAVING') return '保存中'
     if (status === 'ERROR') return '保存失败'
     if (status === 'DIRTY' || attendanceDraftHasUnsavedChanges(draft)) return '未保存'
+    return '已保存'
+  }
+
+  const parentSendDraftStatusFor = (lessonId = activeTaskId.value) => {
+    const draft = lessonWorkspaces[String(lessonId)]?.parentSendDraft
+    const status = String(draft?.status || '').toUpperCase()
+    if (status === 'SAVING') return '保存中'
+    if (status === 'ERROR') return '保存失败'
+    if (status === 'DIRTY' || parentSendDraftHasUnsavedChanges(draft)) return '未保存'
     return '已保存'
   }
 
@@ -3371,6 +3392,10 @@ export function useDeliveryWorkflow() {
     }
     if (previous === 1 && next !== 1) {
       const saved = await flushAttendance(activeTaskId.value, { notifyOnError: true })
+      if (!saved) return false
+    }
+    if (previous === 4 && next !== 4) {
+      const saved = await flushParentSendChecks(activeTaskId.value, { notifyOnError: true })
       if (!saved) return false
     }
     if (previous === 3 && next !== 3) {
@@ -5193,6 +5218,9 @@ export function useDeliveryWorkflow() {
       if (attendanceDraftHasUnsavedChanges(workspace.attendanceDraft)) {
         void flushAttendance(lessonId, { keepalive: true, notifyOnError: false })
       }
+      if (parentSendDraftHasUnsavedChanges(workspace.parentSendDraft)) {
+        void flushParentSendChecks(lessonId, { keepalive: true, notifyOnError: false })
+      }
     }
     window.addEventListener('pagehide', handlePageHide)
     removeShareDraftPagehide = () => window.removeEventListener('pagehide', handlePageHide)
@@ -6105,6 +6133,7 @@ export function useDeliveryWorkflow() {
     totalFeedbackSaveTimer.forEach((timer) => clearTimeout(timer))
     totalFeedbackSaveTimer.clear()
     totalFeedbackSaveChains.clear()
+    parentSendSaveChains.clear()
     studentDraftSaveTimers.forEach((timer) => clearTimeout(timer))
     studentDraftSaveTimers.clear()
     studentDraftSaveChains.clear()
@@ -6380,6 +6409,10 @@ export function useDeliveryWorkflow() {
       }
       if (!(await flushAttendance(previousTaskId, { notifyOnError: true }))) {
         notify('出勤保存失败，请重试后再切换')
+        return null
+      }
+      if (!(await flushParentSendChecks(previousTaskId, { notifyOnError: true }))) {
+        notify('发送确认保存失败，请重试后再切换')
         return null
       }
       let shareDraftSaved = true
@@ -8711,22 +8744,165 @@ export function useDeliveryWorkflow() {
     return true
   }
 
+  const applyParentSendChecklistFromServer = (checklist, lessonId, { rebasePending = true } = {}) => {
+    const students = Array.isArray(checklist?.students)
+      ? checklist.students.map((item) => ({ ...item }))
+      : []
+    const next = { ...checklist, lessonId, students }
+    const draft = lessonWorkspaces[String(lessonId)]?.parentSendDraft
+    if (draft && rebasePending && parentSendDraftHasUnsavedChanges(draft)) {
+      Object.values(draft.changes).forEach((change) => {
+        const key = String(change.studentId)
+        const current = students.find((item) => sameId(item.studentId, change.studentId))
+        if (!current) {
+          delete draft.changes[key]
+          delete draft.baselines[key]
+          return
+        }
+        draft.baselines[key] = {
+          checked: Boolean(current.checked),
+          version: Number(current.version || 0)
+        }
+        change.version = Number(current.version || 0)
+        current.checked = Boolean(change.checked)
+      })
+    }
+    parentSendChecklist.value = next
+    if (draft) {
+      draft.status = parentSendDraftHasUnsavedChanges(draft) ? 'DIRTY' : 'SAVED'
+      if (draft.status === 'SAVED') draft.error = ''
+    }
+    return parentSendChecklist.value
+  }
+
   const remoteLoadParentSendChecklist = async () => {
     const lessonId = activeTask.value?.id
     if (!lessonId) return null
     const checklist = await api.parent.sendChecklist(lessonId)
     if (!sameId(activeTask.value?.id, lessonId)) return null
-    parentSendChecklist.value = { ...checklist, lessonId }
-    return parentSendChecklist.value
+    return applyParentSendChecklistFromServer(checklist, lessonId)
   }
 
   const parentSendCheckFor = (row) => sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
     ? parentSendChecklist.value.students?.find((item) => sameId(item.studentId, row?.studentId)) || null
     : null
 
+  const applyParentSendCheckLocally = (row, checked) => {
+    const lessonId = activeTask.value?.id
+    if (!lessonId || !row?.studentId || !sameId(parentSendChecklist.value.lessonId, lessonId)) return false
+    const current = parentSendChecklist.value.students?.find((item) => sameId(item.studentId, row.studentId))
+    if (!current) return false
+    const workspace = ensureLessonWorkspace(activeTask.value)
+    const draft = workspace.parentSendDraft || (workspace.parentSendDraft = createParentSendDraftState())
+    const key = String(row.studentId)
+    const baseline = draft.baselines[key] || {
+      checked: Boolean(current.checked),
+      version: Number(current.version || 0)
+    }
+    draft.baselines[key] = baseline
+    current.checked = Boolean(checked)
+    if (current.checked === Boolean(baseline.checked)) {
+      delete draft.changes[key]
+      delete draft.baselines[key]
+    } else {
+      draft.changes[key] = {
+        studentId: row.studentId,
+        checked: current.checked,
+        version: Number(baseline.version || 0)
+      }
+    }
+    draft.status = parentSendDraftHasUnsavedChanges(draft) ? 'DIRTY' : 'SAVED'
+    draft.error = ''
+    return true
+  }
+
+  const flushParentSendChecks = async (lessonId = activeTaskId.value,
+                                        { keepalive = false, notifyOnError = true } = {}) => {
+    const key = String(lessonId || '')
+    const workspace = lessonWorkspaces[key]
+    const draft = workspace?.parentSendDraft
+    if (!workspace || !draft || !parentSendDraftHasUnsavedChanges(draft)) return true
+    const currentChain = parentSendSaveChains.get(key)
+    if (currentChain) return currentChain
+    if (!sameId(parentSendChecklist.value.lessonId, lessonId)) {
+      try {
+        if (!(await remoteLoadParentSendChecklist())) return false
+      } catch (error) {
+        draft.status = 'ERROR'
+        draft.error = '发送清单加载失败'
+        if (notifyOnError) notify(remoteErrorMessage(error, '发送清单加载失败，请重试'), 'error')
+        return false
+      }
+    }
+    const submittedChanges = Object.values(draft.changes).map((item) => ({ ...item }))
+    if (!submittedChanges.length) {
+      draft.status = 'SAVED'
+      draft.error = ''
+      return true
+    }
+    const operation = (async () => {
+      draft.status = 'SAVING'
+      draft.error = ''
+      let result = null
+      let conflict = false
+      const processingToken = beginProcessing('正在保存发送确认...')
+      try {
+        result = await api.parent.setSendChecks(lessonId, {
+          items: submittedChanges.map((item) => ({
+            studentId: String(item.studentId),
+            checked: Boolean(item.checked),
+            version: Number(item.version || 0)
+          }))
+        }, createIdempotencyKey(`parent-send-checklist:${lessonId}`), { keepalive })
+      } catch (error) {
+        conflict = error?.status === 409 || error?.code === 'VERSION_CONFLICT'
+        if (conflict) {
+          await remoteLoadParentSendChecklist().catch(() => {})
+          if (notifyOnError) notify('发送确认状态已变化，清单已刷新，请重试')
+        } else if (notifyOnError) {
+          notify(remoteErrorMessage(error, '发送确认保存失败，请重试'), 'error')
+        }
+      } finally {
+        endProcessing(processingToken)
+      }
+      if (!result) {
+        draft.status = parentSendDraftHasUnsavedChanges(draft) ? 'DIRTY' : 'ERROR'
+        draft.error = conflict ? '发送确认状态已变化' : '发送确认保存失败'
+        return false
+      }
+
+      applyParentSendChecklistFromServer(result, lessonId, { rebasePending: false })
+      submittedChanges.forEach((submitted) => {
+        const current = draft.changes[String(submitted.studentId)]
+        if (current
+          && Boolean(current.checked) === Boolean(submitted.checked)
+          && Number(current.version || 0) === Number(submitted.version || 0)) {
+          delete draft.changes[String(submitted.studentId)]
+          delete draft.baselines[String(submitted.studentId)]
+        }
+      })
+      if (parentSendDraftHasUnsavedChanges(draft)) {
+        applyParentSendChecklistFromServer(parentSendChecklist.value, lessonId)
+      } else {
+        draft.status = 'SAVED'
+        draft.error = ''
+      }
+      return true
+    })()
+    parentSendSaveChains.set(key, operation)
+    operation.finally(() => {
+      if (parentSendSaveChains.get(key) === operation) parentSendSaveChains.delete(key)
+    }).catch(() => {})
+    return operation
+  }
+
   const remoteCopyParentRichContent = async (row) => {
     const lessonId = activeTask.value?.id
     if (!lessonId || !row?.studentId || !sameId(row.lessonId, lessonId)) return false
+    if (!hasCurrentParentArtwork(row)) {
+      notify('请先上传作品', 'warning')
+      return false
+    }
     try {
       const blocks = buildCurrentParentBlocks({ totalFeedback: totalFeedback.value, student: row,
         materials: materials.value })
@@ -8737,29 +8913,6 @@ export function useDeliveryWorkflow() {
       return true
     } catch (error) {
       notify(remoteErrorMessage(error, '图文复制失败，请重试'), 'error')
-      return false
-    }
-  }
-
-  const remoteSetParentSendCheck = async (row, checked) => {
-    const lessonId = activeTask.value?.id
-    if (!lessonId || !row?.studentId) return false
-    try {
-      const checklist = sameId(parentSendChecklist.value.lessonId, lessonId)
-        ? parentSendChecklist.value : await remoteLoadParentSendChecklist()
-      const current = checklist?.students?.find((item) => sameId(item.studentId, row.studentId))
-      if (!current) throw new Error('发送清单未加载，请重试')
-      await api.parent.setSendCheck(lessonId, row.studentId, {
-        checked: Boolean(checked),
-        version: current.version
-      })
-      await remoteLoadParentSendChecklist()
-      return true
-    } catch (error) {
-      await remoteLoadParentSendChecklist().catch(() => {})
-      notify(error?.status === 409 || error?.code === 'VERSION_CONFLICT'
-        ? '发送确认状态已变化，清单已刷新，请确认后重试'
-        : remoteErrorMessage(error, '发送确认保存失败，请重试'))
       return false
     }
   }
@@ -9498,7 +9651,12 @@ export function useDeliveryWorkflow() {
     }
 
     const parentTouch = await runArchiveStep('parentTouch', async () => {
-      const checklist = await remoteLoadParentSendChecklist()
+      if (!(await flushParentSendChecks(task.id, { notifyOnError: true }))) {
+        return { ok: false, detail: '发送确认保存失败，请重试' }
+      }
+      const checklist = sameId(parentSendChecklist.value.lessonId, task.id)
+        ? parentSendChecklist.value
+        : await remoteLoadParentSendChecklist()
       if (!checklist) return { ok: false, detail: '微信发送清单读取失败' }
       const missing = attendingRows.value.filter((row) => !parentSendCheckFor(row)?.checked)
       if (missing.length) return { ok: false, detail: `还有 ${missing.length} 位学生未确认微信发送` }
@@ -11121,9 +11279,11 @@ export function useDeliveryWorkflow() {
     wecomSendTasks,
     parentSendChecklist,
     parentSendCheckFor,
+    parentSendDraftStatusFor,
     loadParentSendChecklist: remoteLoadParentSendChecklist,
     copyParentRichContent: remoteCopyParentRichContent,
-    setParentSendCheck: remoteSetParentSendCheck,
+    setParentSendCheck: applyParentSendCheckLocally,
+    flushParentSendChecks,
     wecomEnabled,
     wecomTaskFor,
     pushParentTouch: remotePushParentTouch,

@@ -275,6 +275,9 @@ export const api = {
     draft: (lessonId) => request(`/lessons/${id(lessonId)}/share-page/draft`),
     sendChecklist: (lessonId) => request(`/lessons/${id(lessonId)}/parent-send-checklist`),
     setSendCheck: (lessonId, studentId, body) => request(`/lessons/${id(lessonId)}/parent-send-checklist/${id(studentId)}`, { method: 'PUT', body }),
+    setSendChecks: (lessonId, body, key, options = {}) => request(`/lessons/${id(lessonId)}/parent-send-checklist`, {
+      ...options, method: 'PATCH', body, idempotencyKey: key
+    }),
     saveDraft: (lessonId, body, options = {}) => request(`/lessons/${id(lessonId)}/share-page/draft`, { ...options, method: 'PUT', body }),
     publish: (lessonId, body, key) => request(`/lessons/${id(lessonId)}/share-page/publish`, { method: 'POST', body, idempotencyKey: key }),
     autoRepublish: (lessonId) => request(`/lessons/${id(lessonId)}/share-page/auto-republish`, { method: 'POST' }),

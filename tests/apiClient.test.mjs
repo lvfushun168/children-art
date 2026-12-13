@@ -1030,6 +1030,31 @@ test('sends one batch request for attendance changes', async () => {
   })
 })
 
+test('sends one batch request for parent send confirmations', async () => {
+  let received
+  globalThis.fetch = async (url, options) => {
+    received = { url, options }
+    return response(200, { data: { students: [] }, meta: {}, error: null })
+  }
+
+  await api.parent.setSendChecks('205', {
+    items: [
+      { studentId: '40', checked: true, version: 0 },
+      { studentId: '41', checked: false, version: 2 }
+    ]
+  }, 'parent-send-batch-key', { keepalive: true })
+
+  assert.equal(received.url, '/api/v1/lessons/205/parent-send-checklist')
+  assert.equal(received.options.method, 'PATCH')
+  assert.equal(received.options.keepalive, true)
+  assert.deepEqual(JSON.parse(received.options.body), {
+    items: [
+      { studentId: '40', checked: true, version: 0 },
+      { studentId: '41', checked: false, version: 2 }
+    ]
+  })
+})
+
 test('reorders course categories and maps sortOrder cleanly', async () => {
   let received
   globalThis.fetch = async (url, options) => {

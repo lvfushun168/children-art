@@ -6642,6 +6642,7 @@ export function useDeliveryWorkflow() {
       return false
     }
     mergeStudentCatalogEntry(student)
+    if (!(await flushAttendance(task.id, { notifyOnError: true }))) return false
     const workspacePayload = await runRemote(
       '正在临时加入学生...',
       () => api.lessons.addTemporaryStudent(task.id, {
@@ -6652,11 +6653,6 @@ export function useDeliveryWorkflow() {
     )
     if (!workspacePayload) return false
     await applyRemoteLesson(task.id, workspacePayload)
-    const attendanceDraft = ensureLessonWorkspace(task).attendanceDraft
-    delete attendanceDraft.changes[String(row.studentId)]
-    delete attendanceDraft.baselines[String(row.studentId)]
-    attendanceDraft.status = attendanceDraftHasUnsavedChanges(attendanceDraft) ? 'DIRTY' : 'SAVED'
-    attendanceDraft.error = ''
     lessonWorkspaceLoaded.add(String(task.id))
     parentSendChecklist.value = { lessonId: null, students: [] }
     if (currentStep.value === 4) {
@@ -6682,6 +6678,7 @@ export function useDeliveryWorkflow() {
       notify('只能移除点名时临时加入的学生，班级学生请使用请假或旷课', 'warning')
       return false
     }
+    if (!(await flushAttendance(task.id, { notifyOnError: true }))) return false
     const workspacePayload = await runRemote(
       '正在移除临时学生...',
       () => api.lessons.removeTemporaryStudent(task.id, row.studentId, {

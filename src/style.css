@@ -16618,8 +16618,43 @@ textarea:focus,
 }
 
 /* 多图作品：学生行保持单行，图片、上传失败和高光状态在作品单元内展开。 */
+.delivery-thumb-item {
+  position: relative;
+  display: block;
+  flex: 0 0 62px;
+  width: 62px;
+  height: 62px;
+}
+
 .delivery-thumb {
   position: relative;
+}
+
+.delivery-thumb-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 24%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-danger);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-heading) 18%, transparent);
+  cursor: pointer;
+}
+
+.delivery-thumb-remove:hover {
+  background: var(--color-danger-soft);
+}
+
+.delivery-thumb-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .delivery-thumb-highlight {

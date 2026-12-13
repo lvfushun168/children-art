@@ -64,6 +64,14 @@ const studentFor = (studentId) => {
   return row ? { name: row.studentName || '学生', parent: row.parent || '' } : { name: '学生', parent: '' }
 }
 
+const studentNameCollator = new Intl.Collator('zh-CN-u-co-pinyin', { sensitivity: 'base', numeric: true })
+const displayAttendingRows = computed(() => [...props.state.attendingRows].sort((left, right) => {
+  const temporaryOrder = Number(left.rosterSource === 'TEMPORARY') - Number(right.rosterSource === 'TEMPORARY')
+  if (temporaryOrder) return temporaryOrder
+  const nameOrder = studentNameCollator.compare(studentFor(left.studentId).name, studentFor(right.studentId).name)
+  return nameOrder || String(left.studentId).localeCompare(String(right.studentId), 'en', { numeric: true })
+}))
+
 const templateIsEnabled = (template) => String(template?.status || 'ENABLED').toUpperCase() !== 'DISABLED'
 
 const imageTemplateOptions = computed(() =>
@@ -152,7 +160,7 @@ const mobileStudent = computed(() =>
 )
 
 const mobileStudentIndex = computed(() =>
-  props.state.attendingRows.findIndex((row) => sameId(row.studentId, mobileStudentId.value))
+  displayAttendingRows.value.findIndex((row) => sameId(row.studentId, mobileStudentId.value))
 )
 
 const mobileSectionTitle = computed(() => ({
@@ -583,11 +591,29 @@ const replaceOriginalImage = async (files, row) => {
   await replace?.(files, row)
 }
 
-const removeOriginalArtwork = async (row) => {
+const removeOriginalArtwork = async (row, index) => {
   if (!row || !(await confirmDestructiveAction('移除后将删除这张作品及其处理结果，确定继续吗？', '移除作品', '确认移除'))) return
   setActive(row)
   const remove = props.state.removeArtwork || props.state.removeStudentImage
-  await remove?.(row)
+  await remove?.(row, index)
+}
+
+const canRemoveArtworkThumbnail = (row, image) => {
+  if (typeof props.state.removeArtwork === 'function') {
+    const artwork = artworkForImage(row, image) || (workImages(row).length === 1 ? row : null)
+    return Boolean(artwork?.artworkId || artwork?.id)
+  }
+  return typeof props.state.removeStudentImage === 'function'
+}
+
+const removeArtworkThumbnail = async (row, image, index) => {
+  if (!row) return
+  if (typeof props.state.removeArtwork === 'function') {
+    const artwork = artworkForImage(row, image) || (workImages(row).length === 1 ? row : null)
+    await removeOriginalArtwork(artwork)
+    return
+  }
+  await removeOriginalArtwork(row, index)
 }
 
 const removeProcessedArtwork = async (row) => {
@@ -684,17 +710,28 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, rowIndex) in state.attendingRows" :key="`${row.lessonId}-${row.studentId}`" :class="{ 'delivery-row-done': statusFor(row) === '已完成' }">
+            <tr v-for="(row, rowIndex) in displayAttendingRows" :key="`${row.lessonId}-${row.studentId}`" :class="{ 'delivery-row-done': statusFor(row) === '已完成' }">
               <td class="delivery-student-cell">
                 <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
                 <small v-if="studentFor(row.studentId).parent">{{ studentFor(row.studentId).parent }}</small>
               </td>
               <td class="delivery-artwork-cell">
                 <div v-if="workImages(row).length" class="delivery-thumb-strip">
-                  <button v-for="(image, index) in workImages(row)" :key="`${image.artworkId || image.fileId || image.src}-${index}`" type="button" class="delivery-thumb" :class="{ 'delivery-thumb-highlight': image.highlight }" @click="openArtwork(row, artworkForImage(row, image))">
-                    <ProtectedMedia :file-id="image.fileId" :src="image.src" :alt="`${studentFor(row.studentId).name}作品${index + 1}`" />
-                    <span v-if="image.highlight" class="delivery-highlight-badge" title="高光作品" aria-label="高光作品"><AppIcon name="highlight" :size="12" /></span>
-                  </button>
+                  <span v-for="(image, index) in workImages(row)" :key="`${image.artworkId || image.fileId || image.src}-${index}`" class="delivery-thumb-item">
+                    <button type="button" class="delivery-thumb" :class="{ 'delivery-thumb-highlight': image.highlight }" @click="openArtwork(row, artworkForImage(row, image))">
+                      <ProtectedMedia :file-id="image.fileId" :src="image.src" :alt="`${studentFor(row.studentId).name}作品${index + 1}`" />
+                      <span v-if="image.highlight" class="delivery-highlight-badge" title="高光作品" aria-label="高光作品"><AppIcon name="highlight" :size="12" /></span>
+                    </button>
+                    <button
+                      v-if="canRemoveArtworkThumbnail(row, image)"
+                      type="button"
+                      class="delivery-thumb-remove"
+                      :disabled="state.isProcessing"
+                      title="移除作品"
+                      :aria-label="`移除${studentFor(row.studentId).name}的作品${index + 1}`"
+                      @click.stop="removeArtworkThumbnail(row, image, index)"
+                    ><AppIcon name="delete" :size="12" /></button>
+                  </span>
                 </div>
                 <FileDropPasteZone
                   class="delivery-add-artwork delivery-upload-dropzone"
@@ -857,7 +894,7 @@ onMounted(() => {
     <section class="student-delivery-mobile">
       <template v-if="!mobileStudent">
         <div class="student-delivery-mobile-list">
-          <button v-for="row in state.attendingRows" :key="`${row.lessonId}-${row.studentId}`" type="button" class="student-delivery-mobile-card" @click="openMobileStudent(row)">
+          <button v-for="row in displayAttendingRows" :key="`${row.lessonId}-${row.studentId}`" type="button" class="student-delivery-mobile-card" @click="openMobileStudent(row)">
             <span class="mobile-student-avatar">{{ studentFor(row.studentId).name.slice(0, 1) }}</span>
             <span class="mobile-student-copy">
               <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
@@ -896,7 +933,7 @@ onMounted(() => {
         <header class="mobile-student-detail-head">
           <button type="button" class="ghost" @click="closeMobileStudent"><AppIcon name="back" :size="16" />返回学生列表</button>
           <div>
-            <span>第 {{ mobileStudentIndex + 1 }}/{{ state.attendingRows.length }} 位</span>
+            <span>第 {{ mobileStudentIndex + 1 }}/{{ displayAttendingRows.length }} 位</span>
             <strong>{{ studentFor(mobileStudent.studentId).name }}</strong>
             <small v-if="studentFor(mobileStudent.studentId).parent">{{ studentFor(mobileStudent.studentId).parent }}</small>
           </div>
@@ -1054,8 +1091,8 @@ onMounted(() => {
         </section>
 
         <footer class="mobile-student-detail-actions">
-          <button type="button" class="secondary" :disabled="mobileStudentIndex <= 0" @click="openMobileStudent(state.attendingRows[mobileStudentIndex - 1])"><AppIcon name="back" :size="15" />上一位</button>
-          <button v-if="mobileStudentIndex < state.attendingRows.length - 1" type="button" class="primary" @click="openMobileStudent(state.attendingRows[mobileStudentIndex + 1])"><AppIcon name="next" :size="15" />下一位</button>
+          <button type="button" class="secondary" :disabled="mobileStudentIndex <= 0" @click="openMobileStudent(displayAttendingRows[mobileStudentIndex - 1])"><AppIcon name="back" :size="15" />上一位</button>
+          <button v-if="mobileStudentIndex < displayAttendingRows.length - 1" type="button" class="primary" @click="openMobileStudent(displayAttendingRows[mobileStudentIndex + 1])"><AppIcon name="next" :size="15" />下一位</button>
           <button v-else type="button" class="primary" @click="closeMobileStudent"><AppIcon name="back" :size="15" />返回学生列表</button>
         </footer>
       </template>

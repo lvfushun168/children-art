@@ -23,6 +23,14 @@ export const buildCurrentParentBlocks = ({ totalFeedback, student, materials }) 
     if (fileId) blocks.push({ type: 'ARTWORK', fileId, text: artwork.title || artwork.artworkTitle || '' })
   }
 
+  const studentRecords = Array.isArray(student?.studentRecords) ? student.studentRecords : []
+  for (const record of studentRecords) {
+    if (String(record?.assetType || '').toUpperCase() !== 'STUDENT_RECORD_PHOTO'
+      || (record.status && record.status !== 'ACTIVE')) continue
+    const fileId = record.fileId || record.file?.id
+    if (fileId) blocks.push({ type: 'STUDENT_RECORD_PHOTO', fileId })
+  }
+
   for (const material of materials || []) {
     if (material?.assetType !== 'CLASSROOM_PHOTO' || material.visible === false
       || (material.status && material.status !== 'ACTIVE') || !material.fileId) continue
@@ -126,17 +134,15 @@ export const compressClipboardImage = async (blob, { maxSide = 2048, jpegQuality
 export const buildParentRichContent = async (blocks, loadImage, { transformImage = compressClipboardImage } = {}) => {
   const html = []
   const plain = []
-  let artworkIndex = 0
   let recordIndex = 0
   for (const block of blocks || []) {
     if (block.type === 'TOTAL_FEEDBACK') {
       html.push(`<p>${textHtml(block.text)}</p>`)
       plain.push(block.text)
-    } else if (block.type === 'ARTWORK' || block.type === 'CLASSROOM_RECORD') {
-      const isArtwork = block.type === 'ARTWORK'
-      const index = isArtwork ? ++artworkIndex : ++recordIndex
+    } else if (block.type === 'ARTWORK' || block.type === 'STUDENT_RECORD_PHOTO'
+      || block.type === 'CLASSROOM_RECORD') {
       // 仅保留“课堂记录”分段标题；“本节课总课评”“作品”“学生补充课评”不再自动拼接额外标题。
-      if (!isArtwork && index === 1) {
+      if (block.type === 'CLASSROOM_RECORD' && recordIndex++ === 0) {
         html.push('<p><strong>课堂记录</strong></p>')
         plain.push('课堂记录')
       }

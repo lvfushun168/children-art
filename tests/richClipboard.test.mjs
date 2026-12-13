@@ -17,14 +17,19 @@ class FakeFileReader {
   }
 }
 
-test('未发布课次直接读取当前学生图文，缺项可省略且内部媒体不进入复制内容', () => {
+test('未发布课次直接读取当前学生图文，作品后复制学生记录照片并过滤视频', () => {
   const blocks = buildCurrentParentBlocks({
     totalFeedback: { content: '总课评' },
     student: {
       studentId: '7', comment: '个人课评',
       artworks: [{ displayFileId: '22', sortOrder: 2, title: '第二张' },
         { displayFileId: '21', sortOrder: 1, title: '第一张' }],
-      studentRecords: [{ fileId: '99' }]
+      studentRecords: [
+        { fileId: '99', assetType: 'STUDENT_RECORD_PHOTO' },
+        { fileId: '100', assetType: 'STUDENT_RECORD_VIDEO' },
+        { fileId: '101', assetType: 'STUDENT_RECORD_PHOTO', status: 'REMOVED' },
+        { assetType: 'STUDENT_RECORD_PHOTO' }
+      ]
     },
     materials: [{ fileId: '31', assetType: 'CLASSROOM_PHOTO', visible: true, title: '课堂过程' },
       { fileId: '32', assetType: 'CLASSROOM_VIDEO', visible: true },
@@ -33,6 +38,7 @@ test('未发布课次直接读取当前学生图文，缺项可省略且内部�
   })
   assert.deepEqual(blocks.map((block) => [block.type, block.fileId || null]), [
     ['TOTAL_FEEDBACK', null], ['ARTWORK', '21'], ['ARTWORK', '22'],
+    ['STUDENT_RECORD_PHOTO', '99'],
     ['CLASSROOM_RECORD', '31'], ['PERSONAL_FEEDBACK', null]
   ])
   assert.deepEqual(buildCurrentParentBlocks({ student: { comment: '只有个人课评' } }),
@@ -48,21 +54,31 @@ test('图文剪贴板保持课评和图片顺序且不携带图片标题', async
       { type: 'TOTAL_FEEDBACK', text: '总课评' },
       { type: 'ARTWORK', fileId: '1', text: '作品一' },
       { type: 'ARTWORK', fileId: '2', text: '作品二' },
+      { type: 'STUDENT_RECORD_PHOTO', fileId: 'student-record-1', text: '学生记录照片' },
       { type: 'CLASSROOM_RECORD', fileId: '3', text: '课堂观察' },
       { type: 'PERSONAL_FEEDBACK', text: '个人课评' }
     ]
+    const loadedFileIds = []
     const result = await buildParentRichContent(blocks,
-      async () => new Blob(['image'], { type: 'image/png' }))
-    assert.equal((result.html.match(/<img /g) || []).length, 3)
+      async (fileId) => {
+        loadedFileIds.push(fileId)
+        return new Blob([fileId], { type: 'image/png' })
+      })
+    assert.deepEqual(loadedFileIds, ['1', '2', 'student-record-1', '3'])
+    assert.equal((result.html.match(/<img /g) || []).length, 4)
     assert.ok(result.html.indexOf('总课评') < result.html.indexOf('<img '))
+    const studentRecordData = `data:image/png;base64,${Buffer.from('student-record-1').toString('base64')}`
+    assert.ok(result.html.indexOf(studentRecordData) < result.html.indexOf('<strong>课堂记录</strong>'))
     assert.ok(result.html.indexOf('课堂记录') < result.html.lastIndexOf('<img '))
     assert.ok(result.html.lastIndexOf('<img ') < result.html.indexOf('个人课评'))
-    assert.equal((result.html.match(/alt=""/g) || []).length, 3)
+    assert.equal((result.html.match(/alt=""/g) || []).length, 4)
     assert.equal(result.html.includes('作品一'), false)
     assert.equal(result.html.includes('作品二'), false)
+    assert.equal(result.html.includes('学生记录照片'), false)
     assert.equal(result.html.includes('课堂观察'), false)
     assert.equal(result.plain.includes('作品一'), false)
     assert.equal(result.plain.includes('作品二'), false)
+    assert.equal(result.plain.includes('学生记录照片'), false)
     assert.equal(result.plain.includes('课堂观察'), false)
     assert.ok(result.html.includes('data:image/png;base64,'))
     // “本节课总课评”“作品”“学生补充课评”不再自动拼接，只保留“课堂记录”分段标题。

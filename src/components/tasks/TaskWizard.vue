@@ -231,6 +231,14 @@ const noAttendanceBreakdown = computed(() => {
   const absent = rows.filter((row) => row.attendance === '旷课').length
   return { total: rows.length, leave, absent }
 })
+const parentSendRows = computed(() => props.state.attendingRows || [])
+const parentSendCheckedCount = computed(() => parentSendRows.value.filter((row) => Boolean(props.state.parentSendCheckFor?.(row)?.checked)).length)
+const parentSendAllChecked = computed(() => parentSendRows.value.length > 0 && parentSendCheckedCount.value === parentSendRows.value.length)
+const parentSendIndeterminate = computed(() => parentSendCheckedCount.value > 0 && !parentSendAllChecked.value)
+const parentSendSelectDisabled = computed(() => !parentSendRows.value.length
+  || props.state.isProcessing
+  || !sameId(props.state.parentSendChecklist?.lessonId, props.state.activeTask?.id))
+const toggleAllParentSendChecks = (event) => props.state.setAllParentSendChecks?.(Boolean(event?.target?.checked))
 const wheatChecklistStatus = computed(() => props.state.archiveChecklist?.wheatTrace?.status || '免确认')
 const archiveWarningItems = computed(() => {
   if (Array.isArray(props.state.currentWarningItems)) return props.state.currentWarningItems
@@ -1434,6 +1442,24 @@ watch(homeworkEditorOpen, async (open) => {
                   </div>
                 </template>
                 <div v-if="item.key === 'parentTouch' && state.activeTask?.status !== '已完成' && !state.allStudentsAbsent && !lessonNoAttendance" class="touch-fallback">
+                  <div class="touch-fallback-head">
+                    <span>{{ parentSendCheckedCount }}/{{ parentSendRows.length }} 已发送</span>
+                    <label
+                      class="send-check-control send-check-select-all"
+                      :class="{ 'is-checked': parentSendAllChecked, 'is-indeterminate': parentSendIndeterminate }"
+                    >
+                      <input
+                        type="checkbox"
+                        :checked="parentSendAllChecked"
+                        :indeterminate.prop="parentSendIndeterminate"
+                        :disabled="parentSendSelectDisabled"
+                        aria-label="全选已发送"
+                        @change="toggleAllParentSendChecks"
+                      />
+                      <span class="send-check-mark" aria-hidden="true">{{ parentSendIndeterminate ? '−' : '✓' }}</span>
+                      <span>全选已发送</span>
+                    </label>
+                  </div>
                   <div v-for="row in state.attendingRows" :key="`touch-${row.lessonId}-${row.studentId}`" class="touch-fallback-row">
                     <div>
                       <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>

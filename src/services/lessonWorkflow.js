@@ -322,7 +322,7 @@ export const parentTouchHistoryFor = ({
     ...fallbackItem,
     status: '已发送',
     sentCount: confirmedCount,
-    detail: `已确认 ${confirmedCount}/${confirmedCount} 位到课学生`
+    detail: `${confirmedCount}/${confirmedCount} 已发送`
   }
 }
 

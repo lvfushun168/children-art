@@ -1771,9 +1771,7 @@ export function useDeliveryWorkflow() {
       {
         key: 'parentTouch',
         title: activeTask.value?.status === '已完成' ? '家长发送记录' : '逐学生发给家长',
-        meta: !sameId(parentSendChecklist.value.lessonId, activeTask.value?.id)
-          ? '进入第五步后读取发送清单'
-          : `已确认 ${parentSendChecklist.value.students.filter((student) => student.checked).length}/${attendingRows.value.length} 位到课学生${parentSendDraftStatusFor() === '未保存' ? ' · 待保存' : ''}`,
+        meta: '',
         action: '逐人发送并勾选',
         required: true,
         item: activeTask.value?.status === '已完成' ? parentTouchHistoryFor({
@@ -8818,6 +8816,14 @@ export function useDeliveryWorkflow() {
     return true
   }
 
+  const setAllParentSendChecks = async (checked) => {
+    const lessonId = activeTask.value?.id
+    if (!lessonId || !sameId(parentSendChecklist.value.lessonId, lessonId)) return false
+    const rows = attendingRows.value
+    rows.forEach((row) => applyParentSendCheckLocally(row, checked))
+    return flushParentSendChecks(lessonId, { notifyOnError: true })
+  }
+
   const flushParentSendChecks = async (lessonId = activeTaskId.value,
                                         { keepalive = false, notifyOnError = true } = {}) => {
     const key = String(lessonId || '')
@@ -11371,6 +11377,7 @@ export function useDeliveryWorkflow() {
     loadParentSendChecklist: remoteLoadParentSendChecklist,
     copyParentRichContent: remoteCopyParentRichContent,
     setParentSendCheck: applyParentSendCheckLocally,
+    setAllParentSendChecks,
     flushParentSendChecks,
     wecomEnabled,
     wecomTaskFor,

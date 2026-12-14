@@ -183,7 +183,7 @@ test('uses the send checklist when a completed lesson has no old notification ta
   assert.deepEqual(result, {
     status: '已发送',
     sentCount: 2,
-    detail: '已确认 2/2 位到课学生'
+    detail: '2/2 已发送'
   })
 })
 

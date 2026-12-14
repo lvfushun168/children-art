@@ -10038,12 +10038,7 @@ export function useDeliveryWorkflow() {
         courseCategoryId: klass.courseCategoryId ? String(klass.courseCategoryId) : undefined,
         name: klass.name,
         status: apiClassStatus(klass.status),
-        studentIds: nextStudentIds,
-        version: klass.version,
-        scheduleSlots: (klass.scheduleSlots || []).map((slot) => ({
-          id: slot.id ? String(slot.id) : undefined, weekday: Number(slot.weekday), startTime: slot.startTime || undefined,
-          endTime: slot.endTime || undefined
-        }))
+        studentIds: nextStudentIds
       })
       const mapped = mapClass(saved)
       const index = classes.findIndex((item) => sameId(item.id, klass.id))
@@ -10264,15 +10259,30 @@ export function useDeliveryWorkflow() {
       notify('操作未完成')
       return null
     }
-    const result = await runRemote('正在保存班级...', () => api.master.updateClass(classId, {
+    const currentScheduleSlots = Array.isArray(current.scheduleSlots) ? current.scheduleSlots : []
+    const nextScheduleSlots = Array.isArray(payload.scheduleSlots) ? payload.scheduleSlots : []
+    const scheduleSignature = (slots) => JSON.stringify((slots || []).map((slot) => ({
+      id: slot.id ? String(slot.id) : '',
+      weekday: Number(slot.weekday || 0),
+      startTime: slot.startTime || '',
+      endTime: slot.endTime || ''
+    })).sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))))
+    const nextScheduleText = payload.scheduleText !== undefined ? payload.scheduleText : current.scheduleText
+    const scheduleChanged = scheduleSignature(currentScheduleSlots) !== scheduleSignature(nextScheduleSlots)
+      || String(current.scheduleText || '') !== String(nextScheduleText || '')
+    const body = {
       classTypeId: payload.classTypeId ? String(payload.classTypeId) : undefined, teacherId: payload.teacherId ? String(payload.teacherId) : undefined,
       courseCategoryId: payload.courseCategoryId ? String(payload.courseCategoryId) : undefined, name: payload.name,
-      status: apiClassStatus(payload.status), studentIds: (payload.studentIds || []).map(String), version: current?.version || 0,
-      scheduleSlots: (payload.scheduleSlots || []).map((slot) => ({
+      status: apiClassStatus(payload.status), studentIds: (payload.studentIds || []).map(String)
+    }
+    if (scheduleChanged) {
+      body.scheduleText = String(nextScheduleText || '').trim() || undefined
+      body.scheduleSlots = nextScheduleSlots.map((slot) => ({
         id: slot.id ? String(slot.id) : undefined, weekday: Number(slot.weekday), startTime: slot.startTime || undefined,
         endTime: slot.endTime || undefined
       }))
-    }), '', () => invalidateResource('classes'))
+    }
+    const result = await runRemote('正在保存班级...', () => api.master.updateClass(classId, body), '', () => invalidateResource('classes'))
     if (!result) return null
     const klass = mapClass(result)
     const index = classes.findIndex((item) => sameId(item.id, classId))

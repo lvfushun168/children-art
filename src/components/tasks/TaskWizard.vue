@@ -221,8 +221,8 @@ const goToStep = (index) => props.state.goToStep?.(index) ?? (props.state.curren
 // 头部进度：还没排出勤时进度没有意义，不显示；已结束或全员请假/旷课时展示对应进度。
 const lessonDone = computed(() => ['已完成', '无人到课'].includes(props.state.activeTask?.status))
 const lessonNoAttendance = computed(() => props.state.activeTask?.status === '无人到课')
-// 严格仅允许处于“处理中”状态的课次在点名阶段临时增减学生
-const canManageTemporaryRoster = computed(() => props.state.activeTask?.status === '处理中' && Boolean(props.state.canEditLessons) && !lessonDone.value && !lessonNoAttendance.value)
+// 严格仅允许处于“处理中”状态的课次在点名阶段调整名单
+const canManageRosterChanges = computed(() => props.state.activeTask?.status === '处理中' && Boolean(props.state.canEditLessons) && !lessonDone.value && !lessonNoAttendance.value)
 const showLessonProgress = computed(() => lessonDone.value || Boolean(props.state.allStudentsAbsent) || (props.state.attendingRows?.length || 0) > 0)
 const lessonProgress = computed(() => lessonDone.value ? 100 : Math.max(0, Math.min(100, Number(props.state.taskProgress) || 0)))
 const noAttendanceBreakdown = computed(() => {
@@ -645,7 +645,7 @@ const loadTemporaryStudentCandidates = async (keyword = temporaryStudentKeyword.
   }
 }
 const openTemporaryStudentModal = () => {
-  if (!canManageTemporaryRoster.value) return
+  if (!canManageRosterChanges.value) return
   temporaryStudentKeyword.value = ''
   temporaryStudentError.value = ''
   showTemporaryStudentModal.value = true
@@ -676,7 +676,7 @@ const handleAddTemporaryStudent = async (student) => {
   }
 }
 const handleRemoveTemporaryStudent = async (row) => {
-  if (!row?.isTemporary || !canManageTemporaryRoster.value) return
+  if (!row?.isTemporary || !canManageRosterChanges.value) return
   const studentName = studentFor(row.studentId).name
   const hasUploadedContent = Boolean(
     Number(row.artworkCount || row.artworks?.length || 0) > 0
@@ -699,6 +699,30 @@ const handleRemoveTemporaryStudent = async (row) => {
   })
   if (!confirmed) return
   await props.state.removeTemporaryStudent?.(row)
+}
+const handleRemoveClassStudent = async (row) => {
+  if (!row?.studentId || row.isTemporary || !canManageRosterChanges.value) return
+  const studentName = studentFor(row.studentId).name
+  const hasUploadedContent = Boolean(
+    Number(row.artworkCount || row.artworks?.length || 0) > 0
+    || (row.studentRecords || []).length > 0
+    || String(row.record || '').trim()
+    || String(row.comment || '').trim()
+  )
+  const confirmed = await confirmAction(hasUploadedContent ? {
+    title: `永久移出班级【${studentName}】`,
+    confirmText: '确认移出并清理',
+    cancelText: '取消',
+    tone: 'danger'
+  } : {
+    title: `永久移出班级【${studentName}】？`,
+    message: '移出后不再出现在本班后续课次。',
+    confirmText: '确认移出',
+    cancelText: '取消',
+    tone: 'danger'
+  })
+  if (!confirmed) return
+  await props.state.removeClassStudent?.(row)
 }
 // 系统返回手势：先关闭抽屉，再逐步回到上一步，最后才离开课次。
 useBackLayer(() => props.state.currentStep > 0 && !props.state.showReport, () => goToStep(props.state.currentStep - 1), { escapable: false })
@@ -941,7 +965,7 @@ watch(homeworkEditorOpen, async (open) => {
               </button>
             </div>
             <button
-              v-if="canManageTemporaryRoster"
+              v-if="canManageRosterChanges"
               type="button"
               class="secondary"
               :disabled="state.isProcessing"
@@ -982,7 +1006,7 @@ watch(homeworkEditorOpen, async (open) => {
                 </label>
               </div>
               <button
-                v-if="row.isTemporary && canManageTemporaryRoster"
+                v-if="row.isTemporary && canManageRosterChanges"
                 type="button"
                 class="ghost roster-remove-btn"
                 :disabled="state.isProcessing"
@@ -991,6 +1015,17 @@ watch(homeworkEditorOpen, async (open) => {
                 @click.stop="handleRemoveTemporaryStudent(row)"
               >
                 <AppIcon name="close" :size="14" />移除
+              </button>
+              <button
+                v-if="!row.isTemporary && canManageRosterChanges"
+                type="button"
+                class="ghost roster-remove-btn"
+                :disabled="state.isProcessing"
+                :aria-label="`永久移出班级${studentFor(row.studentId).name}`"
+                title="永久移出班级"
+                @click.stop="handleRemoveClassStudent(row)"
+              >
+                <AppIcon name="close" :size="14" />移出班级
               </button>
             </div>
           </div>

@@ -992,6 +992,7 @@ test('calls temporary roster add/remove and auto-republish share-page endpoints'
 
   await api.lessons.addTemporaryStudent('205', { studentId: '40', version: 2 })
   await api.lessons.removeTemporaryStudent('205', '40', { version: 3, attendanceVersion: 1 })
+  await api.lessons.removeClassStudent('205', '40', { version: 4, attendanceVersion: 2 })
   await api.parent.autoRepublish('205')
 
   assert.equal(calls[0].url, '/api/v1/lessons/205/attendance/temporary-students')
@@ -999,8 +1000,10 @@ test('calls temporary roster add/remove and auto-republish share-page endpoints'
   assert.deepEqual(JSON.parse(calls[0].options.body), { studentId: '40', version: 2 })
   assert.equal(calls[1].url, '/api/v1/lessons/205/attendance/temporary-students/40?version=3&attendanceVersion=1')
   assert.equal(calls[1].options.method, 'DELETE')
-  assert.equal(calls[2].url, '/api/v1/lessons/205/share-page/auto-republish')
-  assert.equal(calls[2].options.method, 'POST')
+  assert.equal(calls[2].url, '/api/v1/lessons/205/attendance/class-students/40?version=4&attendanceVersion=2')
+  assert.equal(calls[2].options.method, 'DELETE')
+  assert.equal(calls[3].url, '/api/v1/lessons/205/share-page/auto-republish')
+  assert.equal(calls[3].options.method, 'POST')
 })
 
 test('sends one batch request for attendance changes', async () => {

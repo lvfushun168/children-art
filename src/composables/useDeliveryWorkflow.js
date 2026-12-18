@@ -6664,6 +6664,32 @@ export function useDeliveryWorkflow() {
     return true
   }
 
+  const refreshClassRosterCache = async (classId, studentId) => {
+    let mappedClass = null
+    try {
+      const saved = await api.master.class(classId)
+      if (saved?.id !== null && saved?.id !== undefined) mappedClass = mapClass(saved)
+    } catch {
+      // 课次操作已经成功时，班级详情刷新失败不应阻断当前工作区更新；下面会使用本地名单兜底。
+    }
+    const currentClass = classes.find((item) => sameId(item.id, classId))
+    const nextClass = mappedClass || (currentClass && {
+      ...currentClass,
+      studentIds: (currentClass.studentIds || []).filter((memberId) => !sameId(memberId, studentId)),
+      studentCount: Math.max(0, Number(currentClass.studentCount || currentClass.studentIds?.length || 0) - 1)
+    })
+    if (nextClass) {
+      ;[classes, directoryPages.classes.items].forEach((collection) => {
+        const index = collection.findIndex((item) => sameId(item.id, classId))
+        if (index >= 0) collection.splice(index, 1, nextClass)
+      })
+    }
+    ;[students, directoryPages.students.items].forEach((collection) => {
+      const student = collection.find((item) => sameId(item.id, studentId))
+      if (student?.classIds) student.classIds = student.classIds.filter((classValue) => !sameId(classValue, classId))
+    })
+  }
+
   // 从处理中课次移除临时加入的学生，连带清理该生关联的作品、记录并触发下游状态更新
   const remoteRemoveTemporaryStudent = async (row) => {
     const task = activeTask.value
@@ -6686,6 +6712,53 @@ export function useDeliveryWorkflow() {
       '已移除临时学生并清理相关数据'
     )
     if (!workspacePayload) return false
+    await applyRemoteLesson(task.id, workspacePayload)
+    lessonWorkspaceLoaded.add(String(task.id))
+    parentSendChecklist.value = { lessonId: null, students: [] }
+    if (currentStep.value === 4) {
+      await remoteLoadParentSendChecklist().catch(() => {})
+    }
+    await Promise.all([
+      invalidateResource('lessons.today'),
+      invalidateResource('lessons.schedule'),
+      invalidateResource('workbench.summary')
+    ])
+    return true
+  }
+
+  // 从处理中课次将固定班级名单学生永久移出，并同步后续未开始课次
+  const remoteRemoveClassStudent = async (row) => {
+    const task = activeTask.value
+    if (!task?.id || !row?.studentId) return false
+    if (task.status !== '处理中') {
+      notify('只有正在处理中的课次可以移出班级学生', 'warning')
+      return false
+    }
+    if (row.isTemporary) {
+      notify('临时学生请使用临时学生移除操作', 'warning')
+      return false
+    }
+    if (!task.classId) {
+      notify('当前课次没有关联班级', 'warning')
+      return false
+    }
+    if (!(await flushAttendance(task.id, { notifyOnError: true }))) return false
+    const workspacePayload = await runRemote(
+      '正在移出班级学生...',
+      () => api.lessons.removeClassStudent(task.id, row.studentId, {
+        version: task.version,
+        attendanceVersion: row.attendanceVersion || undefined
+      }),
+      '已移出班级并清理本节相关数据'
+    )
+    if (!workspacePayload) return false
+    await refreshClassRosterCache(task.classId, row.studentId)
+    const workspace = ensureLessonWorkspace(task)
+    const rowIndex = workspace.studentDeliveries.findIndex((item) => sameId(item.studentId, row.studentId))
+    if (rowIndex >= 0) workspace.studentDeliveries.splice(rowIndex, 1)
+    if (sameId(workspace.activeStudentId, row.studentId)) {
+      workspace.activeStudentId = workspace.studentDeliveries[0]?.studentId || null
+    }
     await applyRemoteLesson(task.id, workspacePayload)
     lessonWorkspaceLoaded.add(String(task.id))
     parentSendChecklist.value = { lessonId: null, students: [] }
@@ -11423,6 +11496,7 @@ export function useDeliveryWorkflow() {
     searchTemporaryStudentCandidates,
     addTemporaryStudent: remoteAddTemporaryStudent,
     removeTemporaryStudent: remoteRemoveTemporaryStudent,
+    removeClassStudent: remoteRemoveClassStudent,
     autoRepublishSharePage: remoteAutoRepublishIfPending,
     toggleMaterialVisible: remoteToggleMaterialVisible,
     renameLessonMaterial: remoteRenameLessonMaterial,

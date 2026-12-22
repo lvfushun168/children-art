@@ -6,6 +6,7 @@ import PageHead from '../components/layout/PageHead.vue'
 import TaskList from '../components/tasks/TaskList.vue'
 import TaskWizard from '../components/tasks/TaskWizard.vue'
 import { sameId } from '../services/mappers'
+import { todayValue } from '../utils/datePresets.js'
 
 const props = defineProps({
   state: {
@@ -28,8 +29,8 @@ const workspaceOpen = ref(false)
 const workspaceLoading = ref(false)
 const workspaceSource = computed(() => props.workspaceLaunch?.source || 'today')
 const todayTasks = computed(() => {
-  const matched = props.state.visibleTasks.filter((task) => task.dateValue === props.state.latestLessonDate)
-  return matched.length ? matched : props.state.visibleTasks
+  const today = todayValue()
+  return props.state.visibleTasks.filter((task) => task.dateValue === today)
 })
 const unfinishedTasks = computed(() => todayTasks.value.filter((task) => !['已完成', '无人到课'].includes(task.status)))
 const completedTasks = computed(() => todayTasks.value.filter((task) => task.status === '已完成'))

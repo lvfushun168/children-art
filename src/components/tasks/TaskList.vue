@@ -211,6 +211,7 @@ useBackLayer(showLessonDialog, () => { showLessonDialog.value = false })
     >
       <span class="time">{{ task.time }}</span>
       <span>
+        <small v-if="task.date || task.dateValue" class="task-date">{{ task.date || task.dateValue }}</small>
         <strong>
           {{ task.className || classes.find((item) => sameId(item.id, task.classId))?.name || '未配置班级' }}
           <em v-if="task.classArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em>

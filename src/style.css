@@ -3965,6 +3965,24 @@ h2 {
   max-width: 320px;
 }
 
+.lesson-course-controls .lesson-topic-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 320px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 14px;
+}
+
+.lesson-course-controls .lesson-topic-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
 .lesson-head-sub {
   display: flex;
   flex-wrap: wrap;
@@ -4244,7 +4262,7 @@ h2 {
   position: relative;
   z-index: 0;
   display: grid;
-  grid-template-columns: 110px 1fr auto;
+  grid-template-columns: 180px 1fr auto;
   gap: 10px;
   align-items: center;
   min-height: 48px;
@@ -8223,6 +8241,51 @@ textarea:focus,
 .archive-checklist-panel {
   display: grid;
   gap: 14px;
+}
+
+.archive-lesson-name-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.archive-lesson-name-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.archive-lesson-name-field > span {
+  flex: 0 0 auto;
+  color: var(--color-subtle);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.archive-lesson-name-field input {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 420px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 14px;
+}
+
+.archive-lesson-name-field input:focus {
+  outline: none;
+  border-color: var(--color-primary);
 }
 
 .archive-summary-card {
@@ -15523,9 +15586,26 @@ textarea:focus,
     gap: 8px;
   }
 
-  .app-shell-mobile .lesson-course-controls .adaptive-select {
+  .app-shell-mobile .lesson-course-controls .adaptive-select,
+  .app-shell-mobile .lesson-course-controls .lesson-topic-input {
     flex: 1 1 170px;
     max-width: none;
+  }
+
+  .app-shell-mobile .archive-lesson-name-bar {
+    padding: 12px 14px;
+    border-radius: 8px;
+  }
+
+  .app-shell-mobile .archive-lesson-name-field {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .app-shell-mobile .archive-lesson-name-field input {
+    max-width: none;
+    width: 100%;
   }
 
   .app-shell-mobile .lesson-course-controls .ghost {

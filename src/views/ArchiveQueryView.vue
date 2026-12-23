@@ -934,7 +934,7 @@ useBackLayer(() => showEffectDrawer.value && Boolean(selectedEffect.value), () =
       @reset="resetEffectFilters"
     >
       <FilterField label="课程名称" kind="search">
-        <input v-model="effectFilter.courseKeyword" placeholder="输入课程名称" />
+        <input v-model="effectFilter.courseKeyword" placeholder="输入单节课程名称" />
       </FilterField>
       <FilterField label="老师">
         <AdaptiveSelect v-model="effectFilter.teacher" :options="teacherFilterOptions" @change="loadTeacherEffects(1)" />
@@ -1323,7 +1323,7 @@ useBackLayer(() => showEffectDrawer.value && Boolean(selectedEffect.value), () =
     <aside ref="effectDrawerElement" class="archive-drawer" role="dialog" aria-modal="true" aria-label="课效长图详情">
       <header class="archive-drawer-head">
         <div>
-          <strong>{{ selectedEffect.teacher }} · {{ selectedEffect.course }}</strong>
+          <strong>{{ [selectedEffect.teacher, selectedEffect.course].filter(Boolean).join(' · ') }}</strong>
         </div>
         <button class="ghost icon-only" @click="showEffectDrawer = false" aria-label="关闭" title="关闭"><AppIcon name="close" :size="16" /></button>
       </header>

@@ -14,6 +14,7 @@ import {
   lessonArchiveGuard,
   mergeAttendanceWithClassRoster,
   parentTouchHistoryFor,
+  resolveSingleLessonCourseName,
   resolveTeacherEffectDefaultTitle,
   studentDeliveryReadiness,
   summarizeSupervisionStats
@@ -305,8 +306,18 @@ test('builds supervision daily series, score distribution and teacher ranking', 
   assert.equal(ranking.some((item) => item.teacher.name === '教务主管'), false)
 })
 
-test('resolves teacher effect title preferring single-lesson course and topic over class package category', () => {
-  // 有单节课程资料时，不应使用班级关联课程（课包）名称。
+test('resolves single-lesson course name and teacher effect title without class package category', () => {
+  // 同时填写单节课程名称和关联课程资料时，优先取手填的单节课程名称，绝不使用课包名称。
+  assert.equal(
+    resolveSingleLessonCourseName({
+      lesson: {
+        courseCategoryName: '西盛梦地美术课',
+        courseTitle: '《微光小筑》',
+        topic: '奇异世界的旅行'
+      }
+    }),
+    '奇异世界的旅行'
+  )
   assert.equal(
     resolveTeacherEffectDefaultTitle({
       lesson: {
@@ -314,7 +325,23 @@ test('resolves teacher effect title preferring single-lesson course and topic ov
         className: '詹詹周日探索9:00-11:00',
         courseCategoryName: '西盛梦地美术课',
         courseTitle: '《微光小筑》',
-        topic: '夜光建筑拼贴',
+        topic: '奇异世界的旅行',
+        teacher: '詹詹老师',
+        time: '09:00'
+      }
+    }),
+    '2026-11-29《詹詹周日探索9:00-11:00--奇异世界的旅行》詹詹老师 09:00'
+  )
+
+  // 未手填单节课程名称但关联了课程资料时，使用课程资料名称。
+  assert.equal(
+    resolveTeacherEffectDefaultTitle({
+      lesson: {
+        dateValue: '2026-11-29',
+        className: '詹詹周日探索9:00-11:00',
+        courseCategoryName: '西盛梦地美术课',
+        courseTitle: '《微光小筑》',
+        topic: '',
         teacher: '詹詹老师',
         time: '09:00'
       }
@@ -322,23 +349,17 @@ test('resolves teacher effect title preferring single-lesson course and topic ov
     '2026-11-29《詹詹周日探索9:00-11:00--《微光小筑》》詹詹老师 09:00'
   )
 
-  // 未关联课程资料但填写了本次课题时，优先取本次课题。
+  // 两者都为空时（仅有课包名），单节课程名称为空，且课效长图标题不再回退拼接课包名称。
   assert.equal(
-    resolveTeacherEffectDefaultTitle({
+    resolveSingleLessonCourseName({
       lesson: {
-        dateValue: '2026-11-29',
-        className: '詹詹周日探索9:00-11:00',
         courseCategoryName: '西盛梦地美术课',
         courseTitle: '',
-        topic: '向日葵观察',
-        teacher: '詹詹老师',
-        time: '09:00'
+        topic: '   '
       }
     }),
-    '2026-11-29《詹詹周日探索9:00-11:00--向日葵观察》詹詹老师 09:00'
+    ''
   )
-
-  // 两者都为空时才兜底显示关联课程类别。
   assert.equal(
     resolveTeacherEffectDefaultTitle({
       lesson: {
@@ -349,7 +370,7 @@ test('resolves teacher effect title preferring single-lesson course and topic ov
         time: '09:00'
       }
     }),
-    '2026-11-29《詹詹周日探索9:00-11:00--西盛梦地美术课》詹詹老师 09:00'
+    '2026-11-29《詹詹周日探索9:00-11:00》詹詹老师 09:00'
   )
 })
 

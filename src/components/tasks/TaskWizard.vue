@@ -21,7 +21,11 @@ import { displayDateTime, sameId } from '../../services/mappers'
 import { useBackLayer } from '../../composables/useBackLayer'
 import { markdownToPlainText } from '../../services/markdown.js'
 import { isReferenceMaterialType, MATERIAL_CATEGORIES } from '../../services/materialTypes'
-import { finishArchiveAndExit as runArchiveAndExit, resolveTeacherEffectDefaultTitle } from '../../services/lessonWorkflow.js'
+import {
+  finishArchiveAndExit as runArchiveAndExit,
+  resolveSingleLessonCourseName,
+  resolveTeacherEffectDefaultTitle
+} from '../../services/lessonWorkflow.js'
 
 const props = defineProps({
   state: {
@@ -45,7 +49,11 @@ const resourceSearch = ref('')
 const resourceFilter = ref('全部')
 const resourceLoading = ref(false)
 const homeworkEditorOpen = ref(false)
-// 课内单节课程资料选择与快速新建弹窗状态
+// 课内单节课程名称与课程资料选择、快速新建弹窗状态
+const lessonTopicDraft = ref('')
+const lessonTopicSaving = ref(false)
+let lessonTopicSavePromise = null
+const teacherEffectTitleCustomized = ref(false)
 const lessonCourseSaving = ref(false)
 const showQuickCourseModal = ref(false)
 const quickCourseSaving = ref(false)
@@ -70,6 +78,41 @@ const boundCourseTitle = computed(() => {
   const matched = (props.state.courses || []).find((item) => sameId(item.id, task.courseId))
   return String(matched?.title || (props.state.activeCourse?.id ? props.state.activeCourse.title : '') || task.courseTitle || '').trim()
 })
+const effectiveSingleLessonName = computed(() => resolveSingleLessonCourseName({
+  lesson: { ...(props.state.activeTask || {}), topic: lessonTopicDraft.value },
+  courseTitle: boundCourseTitle.value
+}))
+const hasSingleLessonName = computed(() => Boolean(effectiveSingleLessonName.value))
+const saveLessonTopic = async () => {
+  if (lessonTopicSavePromise) return lessonTopicSavePromise
+  const task = props.state.activeTask
+  if (!task?.id || lessonDone.value || !props.state.canEditLessons) return true
+  const nextTopic = lessonTopicDraft.value.trim()
+  const currentTopic = String(task.topic || '').trim()
+  if (nextTopic === currentTopic) {
+    lessonTopicDraft.value = currentTopic
+    return true
+  }
+  lessonTopicSaving.value = true
+  lessonTopicSavePromise = (async () => {
+    try {
+      const updated = await props.state.updateLesson?.(task.id, {
+        topic: nextTopic,
+        version: task.version
+      })
+      if (!updated) {
+        lessonTopicDraft.value = currentTopic
+        return false
+      }
+      lessonTopicDraft.value = String(updated.topic ?? nextTopic).trim()
+      return true
+    } finally {
+      lessonTopicSaving.value = false
+      lessonTopicSavePromise = null
+    }
+  })()
+  return lessonTopicSavePromise
+}
 const lessonCourseOptions = computed(() => {
   const task = props.state.activeTask || {}
   const activeCourses = (props.state.courses || []).filter((item) => !item.archived)
@@ -472,7 +515,7 @@ const teacherEffectStatus = computed(() => teacherEffect.value.status || 'PENDIN
 const teacherEffectDefaultTitle = computed(() => {
   const task = props.state.activeTask || {}
   return resolveTeacherEffectDefaultTitle({
-    lesson: task,
+    lesson: { ...task, topic: lessonTopicDraft.value },
     className: props.state.activeClass?.name || '',
     courseTitle: boundCourseTitle.value
   })
@@ -525,19 +568,28 @@ const availableTeacherEffectSources = computed(() => teacherEffectSourceOptions.
 const teacherEffectDraftValid = computed(() => {
   const width = Number(teacherEffectDraft.width)
   const imageGap = Number(teacherEffectDraft.imageGap)
-  return Boolean(teacherEffectDraft.title.trim()) && teacherEffectDraft.sourceAssetIds.length > 0 && teacherEffectDraft.sourceAssetIds.length <= 40 && Number.isInteger(width) && width >= 320 && width <= 1600 && Number.isInteger(imageGap) && imageGap >= 0 && imageGap <= 80
+  return hasSingleLessonName.value && Boolean(teacherEffectDraft.title.trim()) && teacherEffectDraft.sourceAssetIds.length > 0 && teacherEffectDraft.sourceAssetIds.length <= 40 && Number.isInteger(width) && width >= 320 && width <= 1600 && Number.isInteger(imageGap) && imageGap >= 0 && imageGap <= 80
 })
 const teacherEffectValidationMessage = computed(() => {
   const width = Number(teacherEffectDraft.width)
   const imageGap = Number(teacherEffectDraft.imageGap)
-  if (!teacherEffectDraft.title.trim()) return '请填写长图标题。'
-  if (!teacherEffectDraft.sourceAssetIds.length) return '请至少选择一张图片。'
-  if (teacherEffectDraft.sourceAssetIds.length > 40) return '最多选择 40 张图片。'
-  if (!Number.isInteger(width) || width < 320 || width > 1600) return '宽度需为 320–1600 之间的整数。'
-  if (!Number.isInteger(imageGap) || imageGap < 0 || imageGap > 80) return '图片间距需为 0–80 之间的整数。'
+  if (!hasSingleLessonName.value) return '请先填写单节课程名称'
+  if (!teacherEffectDraft.title.trim()) return '请填写长图标题'
+  if (!teacherEffectDraft.sourceAssetIds.length) return '请至少选择一张图片'
+  if (teacherEffectDraft.sourceAssetIds.length > 40) return '最多选择 40 张图片'
+  if (!Number.isInteger(width) || width < 320 || width > 1600) return '宽度需为 320–1600 之间的整数'
+  if (!Number.isInteger(imageGap) || imageGap < 0 || imageGap > 80) return '图片间距需为 0–80 之间的整数'
   return ''
 })
 const teacherEffectSourceSelected = (sourceId) => teacherEffectDraft.sourceAssetIds.some((item) => sameId(item, sourceId))
+const handleDrawerSingleLessonNameInput = () => {
+  // 在课效长图抽屉内修改单节课程名称时，实时刷新长图标题与预览图。
+  teacherEffectTitleCustomized.value = false
+  teacherEffectDraft.title = teacherEffectDefaultTitle.value
+}
+const handleTeacherEffectTitleInput = () => {
+  teacherEffectTitleCustomized.value = teacherEffectDraft.title.trim() !== teacherEffectDefaultTitle.value.trim()
+}
 const initializeTeacherEffectDraft = () => {
   const effect = teacherEffect.value || {}
   const existingSourceIds = (effect.sources || [])
@@ -547,8 +599,11 @@ const initializeTeacherEffectDraft = () => {
   const defaultSourceIds = existingSourceIds.length
     ? existingSourceIds
     : teacherEffectSourceOptions.value.map((source) => source.sourceAssetId)
+  const hasSavedEffect = Boolean(effect.id)
+  const initialTitle = hasSavedEffect && effect.title ? effect.title : teacherEffectDefaultTitle.value
+  teacherEffectTitleCustomized.value = hasSavedEffect && Boolean(effect.title) && effect.title.trim() !== teacherEffectDefaultTitle.value.trim()
   Object.assign(teacherEffectDraft, {
-    title: effect.title || teacherEffectDefaultTitle.value,
+    title: initialTitle,
     width: Number(effect.width || 1080),
     imageGap: Number(effect.imageGap ?? 24),
     sourceAssetIds: [...new Set(defaultSourceIds)]
@@ -561,6 +616,7 @@ const openTeacherEffectDrawer = () => {
 }
 const closeTeacherEffectDrawer = () => {
   showTeacherEffectDrawer.value = false
+  void saveLessonTopic()
 }
 const toggleTeacherEffectSource = (sourceId) => {
   const value = String(sourceId)
@@ -578,6 +634,9 @@ const saveTeacherEffectAndGenerate = async () => {
   if (teacherEffectSubmitting.value || !teacherEffectDraftValid.value) return
   teacherEffectSubmitting.value = true
   try {
+    // 生成前先落库单节课程名称，满足后端硬约束并保证档案中心立即可按单节课程名称检索。
+    const topicSaved = await saveLessonTopic()
+    if (!topicSaved) return
     let renderedImage
     try {
       renderedImage = await teacherEffectPreviewRef.value?.renderBlob()
@@ -737,6 +796,20 @@ useBackLayer(showQuickCourseModal, closeQuickCourseModal)
 useBackLayer(showTemporaryStudentModal, closeTemporaryStudentModal)
 useBackLayer(() => Boolean(props.state.cloudProviderPicker?.open), () => props.state.cancelCloudProviderPicker?.())
 
+watch(
+  () => [props.state.activeTask?.id, props.state.activeTask?.topic],
+  ([, topic]) => {
+    if (lessonTopicSaving.value) return
+    lessonTopicDraft.value = String(topic || '').trim()
+  },
+  { immediate: true }
+)
+
+watch(teacherEffectDefaultTitle, (nextTitle) => {
+  if (!showTeacherEffectDrawer.value || teacherEffectTitleCustomized.value) return
+  teacherEffectDraft.title = nextTitle
+})
+
 watch(() => props.state.activeTask.id, () => {
   props.state.cancelCloudProviderPicker?.()
   closeTemporaryStudentModal()
@@ -850,7 +923,22 @@ watch(homeworkEditorOpen, async (open) => {
           <span v-if="state.activeTask.lessonType" class="lesson-type-tag">{{ state.activeTask.lessonType }}</span>
           <span v-if="state.activeTask.courseCategoryName" class="lesson-chip">{{ state.activeTask.courseCategoryName }}</span>
         </div>
-<!--        <h2 :class="{ 'lesson-course-unlinked': !boundCourseTitle }">{{ boundCourseTitle || state.activeTask.topic || '暂未关联课程资料' }}</h2>-->
+        <div class="lesson-course-bar lesson-topic-bar">
+          <span class="lesson-course-label">单节课程名称</span>
+          <div class="lesson-course-controls">
+            <input
+              v-model="lessonTopicDraft"
+              class="lesson-topic-input"
+              type="text"
+              maxlength="255"
+              :placeholder="boundCourseTitle || '填写单节课程名称'"
+              :disabled="lessonDone || state.isProcessing || !state.canEditLessons || lessonTopicSaving"
+              @blur="saveLessonTopic"
+              @keydown.enter.prevent="saveLessonTopic"
+            />
+            <SaveStatus v-if="lessonTopicSaving" status="saving" saving-label="保存中" />
+          </div>
+        </div>
         <div class="lesson-course-bar">
           <span class="lesson-course-label">课程资料</span>
           <div class="lesson-course-controls">
@@ -876,7 +964,6 @@ watch(homeworkEditorOpen, async (open) => {
           <span v-if="state.attendingRows?.length"></span>
           <span v-else-if="lessonNoAttendance || state.allStudentsAbsent"><AppIcon name="student" :size="15" />全员请假/旷课</span>
         </div>
-        <p v-if="state.activeTask.topic" class="lesson-topic"><strong>本次课题</strong><span>{{ state.activeTask.topic }}</span></p>
       </div>
       <div class="lesson-head-aside">
         <AppStatusTag v-if="state.activeTask.status" :status="state.activeTask.status" />
@@ -1461,6 +1548,22 @@ watch(homeworkEditorOpen, async (open) => {
             </div>
           </article>
 
+          <article v-if="!state.allStudentsAbsent && !lessonNoAttendance" class="archive-lesson-name-bar">
+            <label class="archive-lesson-name-field">
+              <span>单节课程名称<RequiredMark /></span>
+              <input
+                v-model="lessonTopicDraft"
+                type="text"
+                maxlength="255"
+                :placeholder="boundCourseTitle || '填写单节课程名称'"
+                :disabled="lessonDone || state.isProcessing || !state.canEditLessons || lessonTopicSaving"
+                @blur="saveLessonTopic"
+                @keydown.enter.prevent="saveLessonTopic"
+              />
+            </label>
+            <SaveStatus v-if="lessonTopicSaving" status="saving" saving-label="保存中" />
+          </article>
+
           <section class="archive-checklist">
             <article
               v-for="item in state.archiveChecklistItems"
@@ -1555,8 +1658,24 @@ watch(homeworkEditorOpen, async (open) => {
           <section class="teacher-effect-drawer-body">
             <div class="teacher-effect-form">
               <label>
+                <span>单节课程名称<RequiredMark /></span>
+                <input
+                  v-model="lessonTopicDraft"
+                  type="text"
+                  maxlength="255"
+                  :placeholder="boundCourseTitle || '填写单节课程名称'"
+                  :disabled="lessonDone || state.isProcessing || !state.canEditLessons || lessonTopicSaving"
+                  @input="handleDrawerSingleLessonNameInput"
+                />
+              </label>
+              <label>
                 <span>长图标题</span>
-                <input v-model="teacherEffectDraft.title" type="text" placeholder="请输入课效长图标题" />
+                <input
+                  v-model="teacherEffectDraft.title"
+                  type="text"
+                  placeholder="请输入课效长图标题"
+                  @input="handleTeacherEffectTitleInput"
+                />
               </label>
               <div class="teacher-effect-layout-fields">
                 <label>
@@ -1630,7 +1749,7 @@ watch(homeworkEditorOpen, async (open) => {
             <span v-else>{{ selectedTeacherEffectSources.length }} 张图片 · 预览内容即保存的长图</span>
             <div>
               <button class="ghost icon-only" type="button" @click="closeTeacherEffectDrawer" aria-label="取消" title="取消"><AppIcon name="close" :size="15" /></button>
-              <button class="primary" type="button" :disabled="state.isProcessing || teacherEffectSubmitting || !teacherEffectDraftValid || teacherEffectPreviewState.status !== 'ready'" @click="saveTeacherEffectAndGenerate"><AppIcon name="save" :size="16" />保存并生成</button>
+              <button class="primary" type="button" :disabled="state.isProcessing || teacherEffectSubmitting || lessonTopicSaving || !teacherEffectDraftValid || teacherEffectPreviewState.status !== 'ready'" @click="saveTeacherEffectAndGenerate"><AppIcon name="save" :size="16" />保存并生成</button>
             </div>
           </footer>
         </aside>

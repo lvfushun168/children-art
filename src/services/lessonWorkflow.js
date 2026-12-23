@@ -336,10 +336,27 @@ export const finishArchiveAndExit = async ({ archive, close, exit }) => {
 }
 
 /**
+ * 解析单节课程名称。
+ *
+ * 优先使用课次手填的单节课程名称（lesson.topic），其次关联的课程资料标题，
+ * 绝不回退班级关联课包名称（courseCategoryName）。
+ */
+export const resolveSingleLessonCourseName = ({
+  lesson = {},
+  courseTitle = ''
+} = {}) => {
+  return String(
+    lesson.topic
+    || courseTitle
+    || lesson.courseTitle
+    || ''
+  ).trim()
+}
+
+/**
  * 解析老师课效长图默认标题。
  *
- * B63（前半部分）：课程名优先使用单节课程资料标题，其次本次课题，
- * 最后才回退关联课程类别（课包），避免课包名称覆盖单节课名称。
+ * 仅使用单节课程名称（手填单节课程名或课程资料标题），未填写时不拼接课包名称。
  */
 export const resolveTeacherEffectDefaultTitle = ({
   lesson = {},
@@ -349,14 +366,9 @@ export const resolveTeacherEffectDefaultTitle = ({
 } = {}) => {
   const date = String(lesson.dateValue || lesson.date || '').trim()
   const resolvedClassName = String(className || lesson.className || '未命名班级').trim() || '未命名班级'
-  const resolvedCourse = String(
-    courseTitle
-    || lesson.courseTitle
-    || lesson.topic
-    || lesson.courseCategoryName
-    || '未命名课程'
-  ).trim() || '未命名课程'
+  const resolvedCourse = resolveSingleLessonCourseName({ lesson, courseTitle })
   const resolvedTeacher = String(teacherName || lesson.teacher || lesson.teacherName || '未命名老师').trim() || '未命名老师'
   const time = String(lesson.time || lesson.startTime || '').trim()
-  return `${date}《${resolvedClassName}--${resolvedCourse}》${resolvedTeacher}${time ? ` ${time}` : ''}`.trim()
+  const bracketTitle = resolvedCourse ? `${resolvedClassName}--${resolvedCourse}` : resolvedClassName
+  return `${date}《${bracketTitle}》${resolvedTeacher}${time ? ` ${time}` : ''}`.trim()
 }

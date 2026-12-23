@@ -1800,7 +1800,9 @@ export function useDeliveryWorkflow() {
       {
         key: 'teacherEffectArchive',
         title: '老师课效长图归档',
-        meta: archiveChecklist.value.teacherEffectArchive.title || teacherEffectPathPreview.value,
+        meta: activeWorkspace.value.teacherEffect?.id
+          ? (archiveChecklist.value.teacherEffectArchive.title || teacherEffectPathPreview.value)
+          : defaultTeacherEffectTitle(activeTask.value || {}),
         action: '配置并生成',
         required: false,
         item: archiveChecklist.value.teacherEffectArchive
@@ -9473,7 +9475,7 @@ export function useDeliveryWorkflow() {
     if (hasDraftConfig) {
       draft = await runRemote('正在保存课效图草稿...', () => api.m5.saveTeacherEffectDraft(lesson.id, {
         sourceAssetIds: configuredSourceIds,
-        title: String(config?.title || effect?.title || defaultTeacherEffectTitle(lesson)).trim(),
+        title: String(config?.title || (effect?.id ? effect.title : '') || defaultTeacherEffectTitle(lesson)).trim(),
         width: Number(config?.width || effect?.width || 1080),
         imageGap: Number(config?.imageGap ?? effect?.imageGap ?? 24),
         layoutConfig: {

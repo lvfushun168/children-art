@@ -7,6 +7,7 @@ import SaveStatus from '../common/SaveStatus.vue'
 import DrawerHead from '../common/DrawerHead.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ProtectedMedia from '../common/ProtectedMedia.vue'
+import StudentAvatar from '../common/StudentAvatar.vue'
 import AppIcon from '../common/AppIcon.vue'
 import AppStatusTag from '../common/AppStatusTag.vue'
 import FileDropPasteZone from '../common/FileDropPasteZone.vue'
@@ -61,7 +62,9 @@ const studentFor = (studentId) => {
   const student = props.state.students.find((item) => sameId(item.id, studentId))
   if (student) return student
   const row = props.state.sessionStudents.find((item) => sameId(item.studentId, studentId))
-  return row ? { name: row.studentName || '学生', parent: row.parent || '' } : { name: '学生', parent: '' }
+  return row
+    ? { name: row.studentName || '学生', parent: row.parent || '', avatarFileId: row.avatarFileId || null }
+    : { name: '学生', parent: '', avatarFileId: null }
 }
 
 const studentNameCollator = new Intl.Collator('zh-CN-u-co-pinyin', { sensitivity: 'base', numeric: true })
@@ -712,8 +715,13 @@ onMounted(() => {
           <tbody>
             <tr v-for="(row, rowIndex) in displayAttendingRows" :key="`${row.lessonId}-${row.studentId}`" :class="{ 'delivery-row-done': statusFor(row) === '已完成' }">
               <td class="delivery-student-cell">
-                <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
-                <small v-if="studentFor(row.studentId).parent">{{ studentFor(row.studentId).parent }}</small>
+                <div class="student-identity">
+                  <StudentAvatar :student="studentFor(row.studentId)" size="42" />
+                  <div class="student-identity-copy">
+                    <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
+                    <small v-if="studentFor(row.studentId).parent">{{ studentFor(row.studentId).parent }}</small>
+                  </div>
+                </div>
               </td>
               <td class="delivery-artwork-cell">
                 <div v-if="workImages(row).length" class="delivery-thumb-strip">
@@ -895,7 +903,7 @@ onMounted(() => {
       <template v-if="!mobileStudent">
         <div class="student-delivery-mobile-list">
           <button v-for="row in displayAttendingRows" :key="`${row.lessonId}-${row.studentId}`" type="button" class="student-delivery-mobile-card" @click="openMobileStudent(row)">
-            <span class="mobile-student-avatar">{{ studentFor(row.studentId).name.slice(0, 1) }}</span>
+            <StudentAvatar class="mobile-student-avatar" :student="studentFor(row.studentId)" size="38" />
             <span class="mobile-student-copy">
               <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
               <small v-if="studentFor(row.studentId).parent">{{ studentFor(row.studentId).parent }}</small>

@@ -14,6 +14,7 @@ import DeliveryPreview from './DeliveryPreview.vue'
 import StudentDeliveryBoard from './StudentDeliveryBoard.vue'
 import TeacherEffectPreview from './TeacherEffectPreview.vue'
 import ProtectedMedia from '../common/ProtectedMedia.vue'
+import StudentAvatar from '../common/StudentAvatar.vue'
 import MarkdownEditor from '../common/MarkdownEditor.vue'
 import FileDropPasteZone from '../common/FileDropPasteZone.vue'
 import { displayDateTime, sameId } from '../../services/mappers'
@@ -462,7 +463,9 @@ const studentFor = (studentId) => {
   const activeStudent = props.state.students.find((item) => sameId(item.id, studentId))
   if (activeStudent) return activeStudent
   const sessionStudent = props.state.sessionStudents?.find((item) => sameId(item.studentId, studentId))
-  return sessionStudent ? { name: sessionStudent.studentName || '学生', parent: sessionStudent.parent || '' } : { name: '学生', parent: '' }
+  return sessionStudent
+    ? { name: sessionStudent.studentName || '学生', parent: sessionStudent.parent || '', avatarFileId: sessionStudent.avatarFileId || null }
+    : { name: '学生', parent: '', avatarFileId: null }
 }
 const teacherEffect = computed(() => props.state.activeWorkspace?.teacherEffect || {})
 const teacherEffectStatus = computed(() => teacherEffect.value.status || 'PENDING')
@@ -983,8 +986,13 @@ watch(homeworkEditorOpen, async (open) => {
             :class="{ active: sameId(row.studentId, state.activeStudentId) }"
             @click="state.activeStudentId = row.studentId"
           >
-            <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
-            <span>{{ studentFor(row.studentId).parent }}</span>
+            <div class="roster-student">
+              <StudentAvatar :student="studentFor(row.studentId)" size="40" />
+              <div class="roster-student-copy">
+                <strong>{{ studentFor(row.studentId).name }}<em v-if="row.isTemporary" class="temp-student-tag">临时</em><em v-if="row.studentArchived" class="archived-reference" title="已归档" aria-label="已归档"><AppIcon name="archive" :size="13" /></em></strong>
+                <span>{{ studentFor(row.studentId).parent }}</span>
+              </div>
+            </div>
             <div class="roster-trailing">
               <div class="attendance-radio-group" role="radiogroup" :aria-label="`${studentFor(row.studentId).name}出勤状态`">
                 <label
@@ -1650,8 +1658,11 @@ watch(homeworkEditorOpen, async (open) => {
           <div v-else class="temporary-student-list">
             <div v-for="student in temporaryStudentCandidates" :key="student.id" class="temporary-student-item">
               <div class="temporary-student-info">
-                <strong>{{ student.name }}</strong>
-                <small>{{ student.status }}<template v-if="student.parent"> · {{ student.parent }}</template></small>
+                <StudentAvatar :student="student" size="38" />
+                <div>
+                  <strong>{{ student.name }}</strong>
+                  <small>{{ student.status }}<template v-if="student.parent"> · {{ student.parent }}</template></small>
+                </div>
               </div>
               <span v-if="isStudentAlreadyInRoster(student.id)" class="temporary-student-joined">已在名单</span>
               <button

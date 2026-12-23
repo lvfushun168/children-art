@@ -4,7 +4,7 @@ import EmptyState from '../components/common/EmptyState.vue'
 import { confirmAction, promptAction } from '../services/confirmDialog'
 import HintTip from '../components/common/HintTip.vue'
 import LoadingSpinner from '../components/common/LoadingSpinner.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useBackLayer } from '../composables/useBackLayer'
 import { useMobileMedia } from '../composables/useMobileMedia'
 import AppIcon from '../components/common/AppIcon.vue'
@@ -19,6 +19,7 @@ import { useAutoFilter } from '../composables/useAutoFilter'
 import { buildSelectFilterTag } from '../utils/filterSummary'
 import ScheduleSlotEditor from '../components/masterdata/ScheduleSlotEditor.vue'
 import ClassLessonGenerationDialog from '../components/masterdata/ClassLessonGenerationDialog.vue'
+import StudentAvatar from '../components/common/StudentAvatar.vue'
 import { sameId } from '../services/mappers'
 
 const props = defineProps({
@@ -71,6 +72,53 @@ const classStudentSearch = ref('')
 const classStudentOnlyUnassigned = ref(false)
 const classStudentFilterTab = ref('all')
 const classStudentPickerOpen = ref(false)
+const studentAvatarInput = ref(null)
+const studentAvatarFile = ref(null)
+const studentAvatarPreview = ref('')
+const studentAvatarRemoved = ref(false)
+
+const releaseStudentAvatarPreview = () => {
+  if (!studentAvatarPreview.value) return
+  URL.revokeObjectURL(studentAvatarPreview.value)
+  studentAvatarPreview.value = ''
+}
+
+const resetStudentAvatarPending = () => {
+  releaseStudentAvatarPreview()
+  studentAvatarFile.value = null
+  studentAvatarRemoved.value = false
+  if (studentAvatarInput.value) studentAvatarInput.value.value = ''
+}
+
+const studentAvatarDirty = computed(() => Boolean(studentAvatarFile.value) || studentAvatarRemoved.value)
+const chooseStudentAvatar = () => {
+  if (formReadonly.value || props.entity !== 'students') return
+  studentAvatarInput.value?.click()
+}
+
+const handleStudentAvatarChange = (event) => {
+  const file = event.target.files?.[0]
+  if (!file) return
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+    props.state.notify?.('头像仅支持 JPG、PNG、WebP 或 GIF 图片')
+    event.target.value = ''
+    return
+  }
+  releaseStudentAvatarPreview()
+  studentAvatarFile.value = file
+  studentAvatarRemoved.value = false
+  studentAvatarPreview.value = URL.createObjectURL(file)
+}
+
+const removeStudentAvatar = () => {
+  const hadAvatar = Boolean(draft.value?.avatarFileId)
+  releaseStudentAvatarPreview()
+  studentAvatarFile.value = null
+  studentAvatarRemoved.value = hadAvatar
+  if (studentAvatarInput.value) studentAvatarInput.value.value = ''
+}
+
+onBeforeUnmount(releaseStudentAvatarPreview)
 
 const studentProfileSections = [
   {
@@ -177,7 +225,11 @@ const entityLabel = computed(() => ({ teachers: '老师', students: '学生', cl
 const isArchivableEntity = computed(() => props.entity !== 'externalLinks')
 const showArchiveFilter = computed(() => isArchivableEntity.value && props.entity !== 'students')
 const draftSnapshot = (value) => JSON.stringify(value || {})
-const isDirty = computed(() => mode.value !== 'detail' && draftBaseline.value !== draftSnapshot(draft.value))
+const isDirty = computed(() => mode.value !== 'detail' && (draftBaseline.value !== draftSnapshot(draft.value) || studentAvatarDirty.value))
+const studentAvatarOnlyDirty = computed(() => props.entity === 'students'
+  && mode.value === 'edit'
+  && studentAvatarDirty.value
+  && draftBaseline.value === draftSnapshot(draft.value))
 const formReadonly = computed(() => mode.value === 'detail' || detailLoading.value || saving.value || !canEditMasterData.value)
 const showMasterActions = computed(() => mode.value !== 'detail' && (props.entity !== 'students' || studentDetailTab.value === 'profile'))
 const showCloseAction = computed(() => mode.value === 'detail' || (props.entity === 'students' && studentDetailTab.value === 'communication'))
@@ -294,7 +346,12 @@ const blankDraft = () => {
 
 const cloneRecord = (record) => JSON.parse(JSON.stringify(record || blankDraft()))
 const draft = ref(blankDraft())
+const studentAvatarStudent = computed(() => ({
+  ...(draft.value || {}),
+  avatarFileId: studentAvatarRemoved.value ? null : draft.value?.avatarFileId
+}))
 const setDraft = (value, { clean = true } = {}) => {
+  resetStudentAvatarPending()
   draft.value = cloneRecord(value)
   if (clean) draftBaseline.value = draftSnapshot(draft.value)
 }
@@ -777,10 +834,30 @@ const save = async () => {
       selectedId.value = saved.id
     }
     if (props.entity === 'students') {
-      saved = mode.value === 'new' ? await props.state.addStudent(draft.value) : await props.state.updateStudent(selected.value.id, draft.value)
+      if (mode.value === 'new' || !studentAvatarOnlyDirty.value) {
+        saved = mode.value === 'new' ? await props.state.addStudent(draft.value) : await props.state.updateStudent(selected.value.id, draft.value)
+      } else {
+        saved = selected.value
+      }
       if (!saved) return
+      let studentAvatarSaveFailed = false
+      if (studentAvatarFile.value || studentAvatarRemoved.value) {
+        const avatarSaved = await props.state.updateStudentAvatar?.(saved.id, studentAvatarFile.value)
+        if (avatarSaved) saved = avatarSaved
+        else studentAvatarSaveFailed = true
+      }
       if (!(await props.state.saveStudentProfile?.(saved.id, draft.value))) return
       selectedId.value = saved.id
+      if (wasNew && studentAvatarSaveFailed) {
+        mode.value = 'edit'
+        detailRecord.value = saved
+        setDraft(saved)
+        markDraftClean()
+      } else if (wasNew) {
+        draft.value = { ...draft.value, avatarFileId: saved.avatarFileId || null }
+        resetStudentAvatarPending()
+        markDraftClean()
+      }
     }
     if (props.entity === 'classes') {
       saved = mode.value === 'new' ? await props.state.addClass(draft.value) : await props.state.updateClass(selected.value.id, draft.value)
@@ -1204,6 +1281,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
               </td>
               <td>
                 <span class="directory-name-cell">
+                  <StudentAvatar v-if="entity === 'students'" :student="record" size="38" />
                   <strong>{{ record.name || record.title }}</strong>
                   <span v-if="entity === 'courseCategories' && sameId(record.id, defaultCourseCategoryId)" class="category-default-badge">默认</span>
                 </span>
@@ -1231,6 +1309,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
           <div v-for="(record, index) in records" :key="record.id" class="directory-card-row">
             <button type="button" class="directory-card" :class="{ active: sameId(selected?.id, record.id) }" @click="selectRecord(record)">
               <span class="directory-name-cell">
+                <StudentAvatar v-if="entity === 'students'" :student="record" size="42" />
                 <strong>{{ record.name || record.title }}</strong>
                 <span v-if="entity === 'courseCategories' && sameId(record.id, defaultCourseCategoryId)" class="category-default-badge">默认</span>
               </span>
@@ -1343,6 +1422,27 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
         </div>
 
         <template v-if="studentDetailTab === 'profile' || mode === 'new'">
+          <section class="master-form-section student-avatar-editor-section">
+            <strong>头像</strong>
+            <div class="student-avatar-editor">
+              <StudentAvatar :student="studentAvatarStudent" :src="studentAvatarPreview" size="88" />
+              <div class="student-avatar-editor-actions">
+                <input
+                  ref="studentAvatarInput"
+                  class="visually-hidden"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  :disabled="formReadonly"
+                  @change="handleStudentAvatarChange"
+                />
+                <div v-if="!formReadonly" class="button-pair">
+                  <button class="secondary" type="button" @click="chooseStudentAvatar"><AppIcon name="upload" :size="15" />{{ studentAvatarStudent.avatarFileId ? '替换头像' : '上传头像' }}</button>
+                  <button v-if="studentAvatarStudent.avatarFileId || studentAvatarFile" class="ghost" type="button" @click="removeStudentAvatar"><AppIcon name="delete" :size="15" />移除</button>
+                </div>
+                <small>JPG、PNG、WebP 或 GIF</small>
+              </div>
+            </div>
+          </section>
           <section class="master-form-section">
             <strong>基础信息</strong>
             <div class="form-grid">
@@ -1532,6 +1632,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
               :disabled="formReadonly"
               @click="toggleStudentInClass(student.id)"
             >
+              <StudentAvatar :student="student" size="28" />
               <span>{{ student.name }}</span>
               <AppIcon v-if="!formReadonly" name="close" :size="12" />
             </button>
@@ -1561,6 +1662,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
           <div class="member-picker-list" role="group" aria-label="学生名单">
             <label v-for="student in visibleClassStudents" :key="student.id" class="inline-check member-picker-option">
               <input type="checkbox" :checked="draft.studentIds?.some((id) => sameId(id, student.id))" :disabled="formReadonly" @change="toggleStudentInClass(student.id)" />
+              <StudentAvatar :student="student" size="32" />
               <span>{{ student.name }} · {{ student.status }} · {{ className(student.classId) }}</span>
             </label>
             <small v-if="!visibleClassStudents.length" class="field-hint">没有找到匹配的学生。</small>
@@ -1707,6 +1809,7 @@ useBackLayer(wecomGroupDialogOpen, closeStudentWecomGroupDialog)
             :checked="draft.studentIds?.some((id) => sameId(id, student.id))"
             @change="toggleStudentInClass(student.id)"
           />
+          <StudentAvatar :student="student" size="38" />
           <span class="student-picker-row-copy">
             <strong>{{ student.name }}</strong>
             <small>{{ student.status }} · {{ className(student.classId) }}</small>

@@ -147,6 +147,7 @@ export const mapStudent = (value = {}) => ({
   classCount: Number(value.classCount || 0),
   archiveWorkCount: Number(value.archiveWorkCount || value.workCount || 0),
   highlightWorkCount: Number(value.highlightWorkCount || value.highlightCount || 0),
+  avatarFileId: safeUiId(value.avatarFileId || value.avatar_file_id),
   version: Number(value.version || 0)
 })
 export const mapProfileField = (value = {}) => ({

@@ -9938,7 +9938,12 @@ export function useDeliveryWorkflow() {
     return true
   }
 
-  const apiStudentStatus = (value) => ({ 在读: 'ACTIVE', 停课: 'SUSPENDED', 请假: 'LEAVE', 退费: 'REFUNDED' }[value] || value || 'ACTIVE')
+  const apiStudentStatus = (value) => ({
+    在读: 'ENROLLED', ACTIVE: 'ENROLLED', ENROLLED: 'ENROLLED',
+    停课: 'DISABLED', SUSPENDED: 'DISABLED', DISABLED: 'DISABLED',
+    请假: 'ON_LEAVE', LEAVE: 'ON_LEAVE', ON_LEAVE: 'ON_LEAVE',
+    退费: 'GRADUATED', REFUNDED: 'GRADUATED', GRADUATED: 'GRADUATED'
+  }[value] || value || 'ENROLLED')
   const apiEnabledStatus = (value) => ({ 启用: 'ENABLED', 停用: 'DISABLED' }[value] || value || 'ENABLED')
   const apiClassStatus = (value) => ({ 筹备中: 'PREPARING', 开班中: 'ACTIVE', 停课: 'SUSPENDED', 结课: 'CLOSED' }[value] || value || 'PREPARING')
   const apiExtraTaskStatus = (value) => ({
@@ -10173,6 +10178,26 @@ export function useDeliveryWorkflow() {
     if (index >= 0) students.splice(index, 1, result)
     const directoryIndex = directoryPages.students.items.findIndex((item) => sameId(item.id, studentId))
     if (directoryIndex >= 0) directoryPages.students.items.splice(directoryIndex, 1, result)
+    return result
+  }
+
+  const remoteUpdateStudentAvatar = async (studentId, file = null) => {
+    if (!studentId) return null
+    const result = await runRemote(file ? '正在上传学生头像...' : '正在移除学生头像...', async () => {
+      let saved
+      if (file) {
+        const uploaded = await uploadFileRequest(file, 'student-avatar', { validationProfile: 'STANDARD' })
+        if (!uploaded?.id) throw new Error('头像上传未完成')
+        saved = await api.master.updateStudentAvatar(studentId, { fileId: String(uploaded.id) })
+      } else {
+        saved = await api.master.removeStudentAvatar(studentId)
+      }
+      return mapStudent(saved)
+    }, '')
+    if (!result) return null
+    mergeStudentCatalogEntry(result)
+    const directoryIndex = directoryPages.students.items.findIndex((item) => sameId(item.id, studentId))
+    if (directoryIndex >= 0) directoryPages.students.items.splice(directoryIndex, 1, { ...directoryPages.students.items[directoryIndex], ...result })
     return result
   }
 
@@ -11584,6 +11609,7 @@ export function useDeliveryWorkflow() {
     deleteLesson: remoteDeleteLesson,
     addStudent: remoteAddStudent,
     updateStudent: remoteUpdateStudent,
+    updateStudentAvatar: remoteUpdateStudentAvatar,
     addCommunicationRecord: remoteAddCommunicationRecord,
     updateCommunicationRecord: remoteUpdateCommunicationRecord,
     deleteCommunicationRecord: remoteDeleteCommunicationRecord,
